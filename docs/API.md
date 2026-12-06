@@ -5,7 +5,7 @@
 | **Status** | Design-first spec. It will be checked against the implementation and the generated OpenAPI schema. |
 | **Base URL** | `http://localhost:8000/api/v1/` |
 | **Format** | JSON (`Content-Type: application/json`). Dates are ISO 8601. Timestamps are UTC. |
-| **Interactive docs** | Swagger UI at `/api/v1/docs/` · OpenAPI schema at `/api/v1/schema/` |
+| **Interactive docs** | Swagger UI at `/api/v1/docs/` · OpenAPI schema at `/api/v1/schema/`. Open in development; outside development, they require login. |
 | **Related** | [ARCHITECTURE.md](ARCHITECTURE.md) · [PRD.md](PRD.md) |
 | **AI assistance** | First draft written with AI assistance (Claude), working from the author's requirements and design decisions. The author owns and maintains the content. |
 
@@ -71,8 +71,47 @@ curl http://localhost:8000/api/v1/countries/ -H "Authorization: Bearer $TOKEN"
 
 | Token | Lifetime |
 |---|---|
-| Access | 15 minutes |
-| Refresh | 1 day, single use (rotated) |
+| Access | 15 minutes (`JWT_ACCESS_MINUTES`) |
+| Refresh | 1 day, single use (rotated) (`JWT_REFRESH_DAYS`) |
+
+Tokens carry only the user ID. Role, country and active status are read from the database on every request, so a role change or a deactivation takes effect immediately, without waiting for tokens to expire.
+
+### 2.4 Log out: `POST /api/v1/auth/token/blacklist/`
+
+```bash
+curl -X POST http://localhost:8000/api/v1/auth/token/blacklist/ \
+  -H "Content-Type: application/json" -d '{"refresh": "<refresh token>"}'
+```
+
+`200 OK`. The refresh token can no longer be used. The current access token expires on its own within 15 minutes.
+
+### 2.5 Who am I: `GET /api/v1/me/`
+
+```bash
+curl http://localhost:8000/api/v1/me/ -H "Authorization: Bearer $TOKEN"
+```
+
+`200 OK`
+```json
+{
+  "id": 5,
+  "username": "essos_officer",
+  "first_name": "",
+  "last_name": "",
+  "email": "essos_officer@example.org",
+  "role": "COUNTRY_OFFICER",
+  "role_display": "Country Officer",
+  "country": {"id": 2, "code": "ESS", "name": "Essos"}
+}
+```
+
+`country` is `null` for LEP Admins. Password hashes, permissions and staff or superuser flags are never returned.
+
+### 2.6 Request format and defaults
+
+- **JSON only.** Requests must send `Content-Type: application/json`. Anything else returns `415 unsupported_media_type`. Responses are always JSON, and there's no browsable HTML API.
+- **Authentication is required by default.** Every endpoint requires it unless it's explicitly public. Only the token endpoints are public.
+- **Unknown API URLs** return `404 not_found` in the same JSON format, in every environment.
 
 ## 3. Authorization
 
@@ -126,12 +165,14 @@ Every error has the same shape:
 | HTTP | `code` | When |
 |---|---|---|
 | 400 | `validation_error` | Invalid body or query parameter. `details` lists the errors per field. |
+| 400 | `parse_error` | The body isn't valid JSON |
 | 400 | `invalid_transition` | A status change the country's workflow doesn't allow |
 | 401 | `not_authenticated` | No credentials |
 | 401 | `authentication_failed` / `token_not_valid` | Wrong credentials, or an expired or invalid token |
 | 403 | `permission_denied` | The role may not use this endpoint |
 | 404 | `not_found` | Doesn't exist, **or** belongs to another country |
 | 405 | `method_not_allowed` | Method not supported |
+| 415 | `unsupported_media_type` | The body isn't JSON |
 | 429 | `throttled` | Rate limit exceeded. See `Retry-After`. |
 | 500 | `server_error` | Unexpected error. The message is generic and the details only go to the server logs. |
 
