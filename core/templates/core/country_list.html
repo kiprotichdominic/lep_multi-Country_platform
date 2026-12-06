@@ -1,0 +1,48 @@
+{% extends "core/page.html" %}
+{% block title %}Countries{% endblock %}
+{% block page_title %}Countries{% endblock %}
+{% block page_subtitle %}
+<p class="app-page-subtitle">Every country LEP operates in, with its rules. {{ rows|length }} in total.</p>
+{% endblock %}
+{% block page_actions %}<a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'country_create' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add country</a>{% endblock %}
+{% block body %}
+<div class="app-table-wrap">
+  <table class="app-table">
+    <thead>
+      <tr>
+        <th scope="col">Country</th>
+        <th scope="col">Code</th>
+        <th scope="col">Workflow</th>
+        <th scope="col">Reference</th>
+        <th scope="col" class="text-end">Districts</th>
+        <th scope="col" class="text-end">Programs</th>
+        <th scope="col" class="text-end">Records</th>
+        <th scope="col">Status</th>
+        {% if can_edit %}<th scope="col"><span class="visually-hidden">Edit</span></th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+    {% for row in rows %}
+      {% with c=row.country %}
+      <tr>
+        <td class="app-cell-primary"><a href="{% url 'country_dashboard' c.pk %}">{{ c.name }}</a></td>
+        <td>{{ c.code }}</td>
+        <td>{{ row.workflow }}</td>
+        <td><code>{{ row.reference }}</code></td>
+        <td class="text-end">{{ c.district_count }}</td>
+        <td class="text-end">{{ c.program_count }}</td>
+        <td class="text-end">{{ c.record_count }}</td>
+        <td>{% if c.is_active %}Active{% else %}<span class="text-danger">Inactive</span>{% endif %}</td>
+        {% if can_edit %}
+        <td class="text-end"><a href="{% url 'admin:countries_country_change' c.pk %}" target="_blank" rel="noopener">Edit<span class="visually-hidden">, {{ c.name }} (opens in a new tab)</span></a></td>
+        {% endif %}
+      </tr>
+      {% endwith %}
+    {% empty %}
+      <tr><td class="app-empty" colspan="9">No countries yet. <a href="{% url 'country_create' %}">Add the first one</a>.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if can_edit %}<p class="text-body-secondary small mt-3">Districts, programs and rule changes are edited in the admin console.</p>{% endif %}
+{% endblock %}

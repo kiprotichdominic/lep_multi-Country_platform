@@ -1,17 +1,13 @@
-{% extends "core/base.html" %}
+{% extends "core/page.html" %}
 {% load core_extras %}
 {% block title %}Consolidated dashboard{% endblock %}
-{% block content %}
-<div class="d-sm-flex justify-content-between align-items-center mb-4">
-  <div>
-    <h1 class="h4 fw-semibold mb-1">Welcome back, {{ request.user.get_full_name|default:request.user.username }}</h1>
-    <p class="small text-body-secondary mb-0">Consolidated overview of {{ stats.totals.countries }} countries · computed {{ stats.generated_at|date:"Y-m-d H:i" }} UTC from operational records</p>
-  </div>
-  <div class="d-flex gap-2 mt-3 mt-sm-0">
-    {% include "core/_country_switcher.html" %}
-    <a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'record_list' %}"><i class="bi bi-folder2-open me-1" aria-hidden="true"></i>All records</a>
-  </div>
-</div>
+{% block page_title %}Welcome back, {{ request.user.get_full_name|default:request.user.username }}{% endblock %}
+{% block page_subtitle %}<p class="app-page-subtitle">Consolidated overview of {{ stats.totals.countries }} countries · computed {{ stats.generated_at|date:"Y-m-d H:i" }} UTC from operational records</p>{% endblock %}
+{% block page_actions %}
+{% include "core/_country_switcher.html" %}
+<a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'record_list' %}"><i class="bi bi-folder2-open me-1" aria-hidden="true"></i>All records</a>
+{% endblock %}
+{% block body %}
 
 {% include "core/_kpi_cards.html" with beneficiaries=stats.totals.beneficiaries active=stats.totals.active recent=stats.totals.registered_last_30_days %}
 <div class="row g-3 mb-3">

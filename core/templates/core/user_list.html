@@ -1,27 +1,29 @@
-{% extends "core/base.html" %}
+{% extends "core/page.html" %}
 {% block title %}Users{% endblock %}
-{% block content %}
-<div class="d-sm-flex align-items-sm-center">
-  <div class="flex-grow-1">
-    <h1 class="app-page-title">Users</h1>
-    <p class="app-page-subtitle">
-      {% if show_country %}Every account on the platform{% else %}Accounts in {{ request.user.country.name }}{% endif %},
-      with their role and country. {{ page.paginator.count }} in total.
-    </p>
+{% block page_title %}Users{% endblock %}
+{% block page_subtitle %}
+<p class="app-page-subtitle">
+  {% if show_country %}Every account on the platform{% else %}Accounts in {{ request.user.country.name }}{% endif %},
+  with their role and country. {{ page.paginator.count }} in total.
+</p>
+{% endblock %}
+{% block page_actions %}{% if can_manage %}<a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'admin:accounts_user_add' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add user</a>{% endif %}{% endblock %}
+{% block body %}
+<form method="get" class="row g-2 align-items-center justify-content-end" role="search" aria-label="Filter users">
+  <div class="col-sm-6 col-lg-4 col-xl-3">
+    <div class="position-relative">
+      <i class="bi bi-search app-input-icon" aria-hidden="true"></i>
+      <input class="form-control form-control-sm ps-5" name="search" placeholder="Username contains" value="{{ filters.search }}" aria-label="Search users">
+    </div>
   </div>
-  {% if can_manage %}
-  <div class="mt-3 mt-sm-0 ms-sm-5 flex-shrink-0">
-    <a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'admin:accounts_user_add' %}">Add user</a>
+  <div class="col-auto">
+    <select class="form-select form-select-sm" name="role" aria-label="Role"><option value="">All roles</option>
+      {% for value, label in roles %}<option value="{{ value }}" {% if filters.role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
   </div>
-  {% endif %}
-</div>
-
-<form method="get" class="d-flex flex-wrap gap-2 mt-4">
-  <input class="form-control form-control-sm flex-grow-1 w-auto" name="search" placeholder="Username contains" value="{{ filters.search }}" aria-label="Search users">
-  <select class="form-select form-select-sm w-auto" name="role" aria-label="Role"><option value="">All roles</option>
-    {% for value, label in roles %}<option value="{{ value }}" {% if filters.role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select>
-  <button class="btn btn-sm btn-outline-secondary" type="submit">Filter</button>
+  <div class="col-auto">
+    <button class="btn btn-sm btn-outline-secondary app-btn-light" type="submit">Filter</button>
+  </div>
 </form>
 
 <div class="app-table-wrap mt-4">

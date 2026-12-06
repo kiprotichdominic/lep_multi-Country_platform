@@ -1,29 +1,17 @@
-{% extends "core/base.html" %}
+{% extends "core/page.html" %}
 {% load core_extras %}
 {% block title %}{{ record.beneficiary_reference }}{% endblock %}
-{% block content %}
-<nav aria-label="Breadcrumb">
-  <ol class="breadcrumb small mb-2">
-    <li class="breadcrumb-item"><a class="text-decoration-none" href="{% url 'record_list' %}">Records</a></li>
-    <li class="breadcrumb-item"><a class="text-decoration-none" href="{% url 'record_list' %}?country={{ record.country.code }}">{{ record.country.name }}</a></li>
-    <li class="breadcrumb-item active" aria-current="page">{{ record.beneficiary_reference }}</li>
-  </ol>
-</nav>
-
-<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
-  <div>
-    <div class="d-flex align-items-center gap-3">
-      <h1 class="h3 fw-semibold mb-0 app-forest">{{ record.beneficiary_reference }}</h1>
-      <span class="badge rounded-pill fs-6 text-bg-{{ record.status|status_badge }}">{{ record.status|status_label }}</span>
-    </div>
-    <p class="small text-body-secondary mb-0 mt-2">
-      <i class="bi bi-geo-alt me-1" aria-hidden="true"></i>{{ record.district.name }}, {{ record.country.name }}
-      <span class="mx-2" aria-hidden="true">·</span><i class="bi bi-briefcase me-1" aria-hidden="true"></i>{{ record.program.name }}
-      <span class="mx-2" aria-hidden="true">·</span><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>Registered {{ record.registration_date|date:"j M Y" }}
-    </p>
-  </div>
-  <a class="btn btn-outline-secondary btn-sm px-3 py-2 app-btn-light" href="{% url 'record_list' %}?country={{ record.country.code }}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to records</a>
-</div>
+{% block page_title %}{{ record.beneficiary_reference }}{% endblock %}
+{% block page_subtitle %}
+<p class="app-page-subtitle d-flex flex-wrap align-items-center gap-2">
+  <span class="badge rounded-pill text-bg-{{ record.status|status_badge }}">{{ record.status|status_label }}</span>
+  <span><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>{{ record.district.name }}, {{ record.country.name }}</span>
+  <span aria-hidden="true">·</span><span><i class="bi bi-briefcase me-1" aria-hidden="true"></i>{{ record.program.name }}</span>
+  <span aria-hidden="true">·</span><span><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>Registered {{ record.registration_date|date:"j M Y" }}</span>
+</p>
+{% endblock %}
+{% block page_actions %}<a class="btn btn-outline-secondary btn-sm px-3 py-2 app-btn-light d-none d-sm-inline-block" href="{{ back_url }}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to {{ record.country.name }} records</a>{% endblock %}
+{% block body %}
 
 <div class="row g-3">
   <div class="col-xl-8 d-flex flex-column gap-3">

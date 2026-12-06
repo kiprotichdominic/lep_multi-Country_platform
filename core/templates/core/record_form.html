@@ -1,54 +1,61 @@
-{% extends "core/base.html" %}
+{% extends "core/page.html" %}
 {% block title %}New record{% endblock %}
-{% block content %}
-<a class="small" href="{% url 'record_list' %}">← Records</a>
-<h1 class="h3 mb-3">New record{% if country and not countries %} <span class="text-muted fs-6">· {{ country.name }}</span>{% endif %}</h1>
+{% block page_title %}New record{% endblock %}
+{% block page_subtitle %}{% if country and not countries %}<p class="app-page-subtitle">Registering in {{ country.name }}</p>{% endif %}{% endblock %}
+{% block body %}
 
 {% if form %}
-<div class="card card-body">
-  {% if countries %}
-  {# LEP Admins: the country decides the districts, programs and extra fields below. #}
-  <form method="get" id="country-form" class="row mb-3">
-    <div class="col-lg-6">
-    <label class="form-label" for="id_country">Country <span class="text-danger" aria-hidden="true">*</span></label>
-    <div class="d-flex gap-2">
-      <select class="form-select" name="country" id="id_country" aria-describedby="country-help">
-        {% for c in countries %}<option value="{{ c.pk }}"{% if c.pk == country.pk %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
-      </select>
-      <noscript><button class="btn btn-outline-secondary app-btn-light" type="submit">Switch</button></noscript>
-    </div>
-    <div class="form-text" id="country-help">Changing the country reloads its districts, programs and fields.</div>
-    </div>
-    <input type="hidden" name="beneficiary_reference">
-    <input type="hidden" name="registration_date">
-  </form>
-  {% endif %}
-
+{% if countries %}
+{# LEP Admins: the country picker lives in the grid below (form="country-form"); it reloads the page for that country. #}
+<form method="get" id="country-form">
+  <input type="hidden" name="beneficiary_reference">
+  <input type="hidden" name="registration_date">
+</form>
+{% endif %}
+<div class="card app-card">
+<div class="card-body p-4">
   <form method="post" id="record-form" novalidate>
     {% csrf_token %}
     {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
-    {# One column on small screens, two from the lg breakpoint. #}
+    {# Two columns from md. Admins: Country | Date, District | Program, Reference. Others: District | Program, Reference | Date. #}
     <div class="row gx-4">
-    {% for field in form %}
-      {% if forloop.counter0 == 4 and form.extra_field_names %}<h2 class="col-12 h6 mt-2">{{ country.name }} fields</h2>{% endif %}
-      <div class="col-lg-6 mb-3">
-        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>
-        {{ field }}
-        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
-        {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    {% if countries %}
+      <div class="col-md-6 mb-3">
+        <label class="form-label" for="id_country">Country <span class="text-danger" aria-hidden="true">*</span></label>
+        <div class="d-flex gap-2">
+          <select class="form-select" name="country" id="id_country" form="country-form" aria-describedby="country-help">
+            {% for c in countries %}<option value="{{ c.pk }}"{% if c.pk == country.pk %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+          </select>
+          <noscript><button class="btn btn-outline-secondary app-btn-light" type="submit" form="country-form">Switch</button></noscript>
+        </div>
+        <div class="form-text" id="country-help">Changing the country reloads its districts, programs and fields.</div>
       </div>
-    {% endfor %}
+      {% include "core/_form_field.html" with field=form.registration_date %}
+      {% include "core/_form_field.html" with field=form.district %}
+      {% include "core/_form_field.html" with field=form.program %}
+      {% include "core/_form_field.html" with field=form.beneficiary_reference col="col-12" %}
+    {% else %}
+      {% include "core/_form_field.html" with field=form.district %}
+      {% include "core/_form_field.html" with field=form.program %}
+      {% include "core/_form_field.html" with field=form.beneficiary_reference %}
+      {% include "core/_form_field.html" with field=form.registration_date %}
+    {% endif %}
+    {% if form.extra_field_names %}
+      <h2 class="col-12 h6 mt-2">{{ country.name }} fields</h2>
+      {% for field in form %}{% if field.name in form.extra_field_names %}{% include "core/_form_field.html" %}{% endif %}{% endfor %}
+    {% endif %}
     </div>
-    <div class="d-flex gap-2">
-      <button class="btn btn-primary" type="submit">Save record</button>
-      <a class="btn btn-link" href="{% url 'record_list' %}">Cancel</a>
+    <div class="d-flex justify-content-end gap-2 border-top pt-3 mt-1">
+      <a class="btn btn-outline-secondary app-btn-light" href="{% url 'record_list' %}">Cancel</a>
+      <button class="btn btn-primary px-4" type="submit">Save record</button>
     </div>
   </form>
+</div>
 </div>
 {% else %}
 <div class="app-card p-5 text-center text-muted">
   <i class="bi bi-globe2 fs-3 d-block mb-2" aria-hidden="true"></i>
-  No active countries yet. Add one in the admin console to start registering records.
+  No active countries yet. <a href="{% url 'country_create' %}">Add a country</a> to start registering records.
 </div>
 {% endif %}
 {% endblock %}

@@ -1,19 +1,15 @@
-{% extends "core/base.html" %}
+{% extends "core/page.html" %}
 {% load core_extras %}
 {% block title %}Records{% endblock %}
-{% block content %}
-<div class="d-sm-flex align-items-sm-center mb-4">
-  <div class="flex-grow-1">
-    <h1 class="app-page-title">Records</h1>
-    <p class="app-page-subtitle">
-      Beneficiary registrations {% if show_country %}across all countries{% else %}in {{ request.user.country.name }}{% endif %},
-      newest first. {{ page.paginator.count }} match.
-    </p>
-  </div>
-  <div class="mt-3 mt-sm-0 ms-sm-5 flex-shrink-0">
-    <a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'record_create' %}">New record</a>
-  </div>
-</div>
+{% block page_title %}Records{% endblock %}
+{% block page_subtitle %}
+<p class="app-page-subtitle">
+  Beneficiary registrations {% if show_country %}across all countries{% else %}in {{ request.user.country.name }}{% endif %},
+  newest first. {{ page.paginator.count }} match.
+</p>
+{% endblock %}
+{% block page_actions %}<a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'record_create' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>New record</a>{% endblock %}
+{% block body %}
 
 <form method="get" class="card app-card mb-3" id="record-filters" role="search" aria-label="Filter records">
   <div class="card-body">
@@ -68,7 +64,7 @@
           {% for d in districts %}<option value="{{ d.code }}" {% if filters.district == d.code %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
         </select>
       </div>
-      <div class="col-lg-6 col-md-12">
+      <div class="col-lg-4 col-md-8">
         <span class="form-label app-filter-label d-block" id="f-dates">Registered between</span>
         <div class="input-group" role="group" aria-labelledby="f-dates">
           <input class="form-control" type="date" name="registered_from" value="{{ filters.registered_from }}" aria-label="From date">
@@ -76,7 +72,7 @@
           <input class="form-control" type="date" name="registered_to" value="{{ filters.registered_to }}" aria-label="To date">
         </div>
       </div>
-      <div class="col-lg-3 col-md-6">
+      <div class="col-lg-2 col-md-4">
         <label class="form-label app-filter-label" for="f-sort">Sort by</label>
         <select class="form-select" id="f-sort" name="ordering" data-autosubmit>
           {% for value, label in sort_options %}<option value="{{ value }}" {% if filters.ordering == value %}selected{% endif %}>{{ label }}</option>{% endfor %}

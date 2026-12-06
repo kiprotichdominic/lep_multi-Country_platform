@@ -177,8 +177,18 @@
 
 /* --- Page header + table (list pages) ---------------------------------------- */
 
-.app-page-title { font-size: 1rem; font-weight: 600; color: #111827; margin: 0; }
-.app-page-subtitle { font-size: .875rem; color: #374151; margin: .5rem 0 0; }
+/* Shared page header (core/page.html): breadcrumbs, title, actions. */
+.min-w-0 { min-width: 0; }
+.app-crumb { font-size: .875rem; font-weight: 500; color: #6b7280; text-decoration: none; }
+a.app-crumb:hover { color: #374151; }
+.app-crumb .bi { font-size: 1.1rem; color: #9ca3af; }
+.app-crumb-sep { font-size: .9rem; color: #9ca3af; flex-shrink: 0; }
+.app-heading {
+  font-size: 1.5rem; line-height: 1.75rem; font-weight: 700; color: var(--app-forest);
+  margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+@media (min-width: 576px) { .app-heading { font-size: 1.875rem; line-height: 2.25rem; letter-spacing: -.025em; } }
+.app-page-subtitle { font-size: .875rem; color: #6b7280; margin: .5rem 0 0; }
 
 .app-table-wrap {
   overflow-x: auto;

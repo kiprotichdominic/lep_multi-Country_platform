@@ -6,6 +6,7 @@ import pytest
 from django.urls import reverse
 
 from accounts.tests.factories import CountryAdminFactory, LEPAdminFactory, UserFactory
+from countries.models import Country
 from countries.tests.factories import (
     CountryConfigurationFactory,
     CountryFactory,
@@ -466,3 +467,167 @@ class TestRecordDetailUi:
 
         assert "This is a final status" in content
         assert 'name="status"' not in content
+
+
+class TestPageHeader:
+    def test_record_detail_has_breadcrumbs_and_back_link(self, client, world):
+        record = world["ESS"].records.first()
+
+        response = login(client, world["officer"]).get(
+            reverse("record_detail", args=[record.public_id])
+        )
+
+        country_url = f"{reverse('record_list')}?country=ESS"
+        assert response.context["breadcrumbs"] == [
+            ("Records", reverse("record_list")),
+            ("Essos", country_url),
+            (record.beneficiary_reference, None),
+        ]
+        assert response.context["back_url"] == country_url
+        assert 'aria-label="Breadcrumb"' in page_text(response)
+
+    def test_top_level_pages_have_no_breadcrumbs(self, client, world):
+        response = login(client, world["officer"]).get(reverse("record_list"))
+
+        assert "breadcrumbs" not in response.context
+        assert 'aria-label="Breadcrumb"' not in page_text(response)
+
+    def test_country_dashboard_links_back_to_consolidated_for_admins(self, client, world):
+        response = login(client, LEPAdminFactory()).get(
+            reverse("country_dashboard", args=[world["ESS"].pk])
+        )
+
+        assert response.context["back_url"] == reverse("dashboard")
+
+
+class TestPlaceholders:
+    def test_reference_and_extra_fields_have_placeholders(self, client, world):
+        CountryConfigurationFactory(
+            country=world["ESS"], extra_fields=["household_size", "village"]
+        )
+
+        form = login(client, world["officer"]).get(reverse("record_create")).context["form"]
+
+        assert (
+            form.fields["beneficiary_reference"].widget.attrs["placeholder"].startswith("e.g. ESS")
+        )
+        assert form.fields["extra__household_size"].widget.attrs["placeholder"] == "1–50"
+        assert form.fields["extra__village"].widget.attrs["placeholder"] == "Enter village"
+
+
+class TestCountries:
+    def payload(self, **overrides):
+        data = {
+            "name": "Dorne",
+            "code": "dor",
+            "timezone": "Africa/Nairobi",
+            "currency": "usd",
+            "workflow": "with_review",
+            "reference_prefix": "",
+            "reference_digits": "5",
+            "extra_fields": ["household_size", "village"],
+            "required_fields": ["village"],
+            "districts": "SUN, Sunspear\nWAT, Water Gardens",
+            "programs": "CASH, Cash Transfers",
+        }
+        data.update(overrides)
+        return data
+
+    @pytest.mark.parametrize("name", ["country_list", "country_create"])
+    def test_only_lep_admins_manage_countries(self, client, world, name):
+        country_admin = CountryAdminFactory(country=world["ESS"])
+
+        assert login(client, world["officer"]).get(reverse(name)).status_code == 403
+        assert login(client, country_admin).get(reverse(name)).status_code == 403
+        assert login(client, LEPAdminFactory()).get(reverse(name)).status_code == 200
+
+    def test_country_admin_cannot_post_a_country(self, client, world):
+        admin = CountryAdminFactory(country=world["ESS"])
+
+        response = login(client, admin).post(reverse("country_create"), self.payload())
+
+        assert response.status_code == 403
+        assert not Country.objects.filter(code="DOR").exists()
+
+    def test_list_shows_every_country_with_its_size(self, client, world):
+        response = login(client, LEPAdminFactory()).get(reverse("country_list"))
+
+        rows = {row["country"].code: row["country"] for row in response.context["rows"]}
+        assert set(rows) == {"WES", "ESS"}
+        assert rows["WES"].record_count == 3
+        assert rows["ESS"].district_count == world["ESS"].districts.count()
+        assert rows["ESS"].program_count == world["ESS"].programs.count()
+
+    def test_lep_admin_adds_a_country_with_rules_and_reference_data(self, client, world):
+        response = login(client, LEPAdminFactory()).post(reverse("country_create"), self.payload())
+
+        country = Country.objects.get(code="DOR")
+        assert response.status_code == 302
+        assert response["Location"] == reverse("country_dashboard", args=[country.pk])
+        assert country.currency == "USD" and country.timezone == "Africa/Nairobi"
+        config = country.configuration
+        assert config.workflow == "with_review"
+        assert config.extra_fields == ["household_size", "village"]
+        assert config.required_fields == ["village"]
+        assert country.reference_example() == "DOR-00001"
+        assert sorted(country.districts.values_list("code", flat=True)) == ["SUN", "WAT"]
+        assert list(country.programs.values_list("code", "is_active")) == [("CASH", True)]
+
+    def test_new_country_is_ready_for_records(self, client, world):
+        admin = login(client, LEPAdminFactory())
+        admin.post(reverse("country_create"), self.payload())
+        country = Country.objects.get(code="DOR")
+
+        response = admin.post(
+            f"{reverse('record_create')}?country={country.pk}",
+            {
+                "district": "SUN",
+                "program": "CASH",
+                "registration_date": "2026-01-01",
+                "extra__village": "Sunspear",
+            },
+        )
+
+        record = OperationalRecord.objects.get(country=country)
+        assert response.status_code == 302
+        assert record.beneficiary_reference == "DOR-00001"
+
+    @pytest.mark.parametrize(
+        "overrides, field",
+        [
+            ({"code": "WES"}, "code"),
+            ({"name": "Essos"}, "name"),
+            ({"code": "DO"}, "code"),
+            ({"currency": "dollars"}, "currency"),
+            ({"required_fields": ["national_id"]}, "required_fields"),
+            ({"reference_digits": "2"}, "reference_digits"),
+            ({"districts": "SUN Sunspear"}, "districts"),
+            ({"programs": "CASH, Cash\nCASH, Cash again"}, "programs"),
+        ],
+    )
+    def test_invalid_input_saves_nothing(self, client, world, overrides, field):
+        response = login(client, LEPAdminFactory()).post(
+            reverse("country_create"), self.payload(**overrides)
+        )
+
+        assert response.status_code == 200
+        forms = [response.context[k] for k in ("country_form", "rules_form", "reference_form")]
+        assert any(field in form.errors for form in forms)
+        assert not Country.objects.filter(name="Dorne").exists()
+        assert Country.objects.count() == 2
+
+    def test_districts_and_programs_are_optional(self, client, world):
+        response = login(client, LEPAdminFactory()).post(
+            reverse("country_create"), self.payload(districts="", programs=""), follow=True
+        )
+
+        assert Country.objects.filter(code="DOR").exists()
+        assert "Add its districts and programs" in page_text(response)
+
+    def test_sidebar_links_countries_for_lep_admins_only(self, client, world):
+        admin_nav = page_text(login(client, LEPAdminFactory()).get(reverse("dashboard")))
+        officer_nav = page_text(login(client, world["officer"]).get(reverse("dashboard")))
+
+        link = f'href="{reverse("country_list")}"'
+        assert link in admin_nav
+        assert link not in officer_nav

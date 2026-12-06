@@ -19,6 +19,8 @@ from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import Count
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -26,7 +28,8 @@ from django.urls import reverse
 from accounts.models import Role, User
 from api.throttling import login_wait_seconds
 from api.v1.filters import RecordFilter
-from countries.models import Country, District, Program
+from countries.models import Country, CountryConfiguration, District, Program
+from countries.presets import WORKFLOWS
 from countries.tenancy import sees_all_countries, visible_country_id
 from dashboards.services import (
     consolidated_stats,
@@ -42,7 +45,7 @@ from records.services import (
     create_record,
 )
 
-from .forms import RecordForm
+from .forms import CountryForm, CountryReferenceDataForm, CountryRulesForm, RecordForm
 
 PAGE_SIZE = 25
 
@@ -131,6 +134,11 @@ def country_dashboard(request, pk: int):
     return _country_dashboard(request, pk)
 
 
+def _breadcrumbs(*crumbs: tuple[str, str | None]) -> dict:
+    """Context for the page header: the trail (current page last) and the "Back" link."""
+    return {"breadcrumbs": list(crumbs), "back_url": crumbs[-2][1]}
+
+
 def _country_dashboard(request, pk: int):
     country = get_object_or_404(
         Country.objects.for_user(request.user).select_related("configuration"), pk=pk
@@ -159,6 +167,8 @@ def _country_dashboard(request, pk: int):
         "active_share": _share(stats["active"], stats["beneficiaries"]),
         "latest": latest_records(request.user, country),
     }
+    if sees_all_countries(request.user):
+        context.update(_breadcrumbs(("Dashboard", reverse("dashboard")), (country.name, None)))
     return render(request, "core/dashboard_country.html", context)
 
 
@@ -276,7 +286,11 @@ def record_create(request):
         if not sees_all_countries(user):
             raise PermissionDenied
         if not countries:
-            return render(request, "core/record_form.html", {"form": None, "countries": []})
+            return render(
+                request,
+                "core/record_form.html",
+                {"form": None, "countries": [], **_new_record_crumbs()},
+            )
         last_used = request.session.get(LAST_RECORD_COUNTRY_KEY)
         default = next((c for c in countries if c.pk == last_used), countries[0])
         return redirect(f"{reverse('record_create')}?country={default.pk}")
@@ -308,7 +322,7 @@ def record_create(request):
     return render(
         request,
         "core/record_form.html",
-        {"form": form, "country": country, "countries": countries},
+        {"form": form, "country": country, "countries": countries, **_new_record_crumbs()},
     )
 
 
@@ -360,8 +374,100 @@ def record_detail(request, public_id):
         "forward": [s for s in allowed if s != "rejected"],
         "can_reject": "rejected" in allowed,
         "steps": steps,
+        **_breadcrumbs(
+            ("Records", reverse("record_list")),
+            (record.country.name, f"{reverse('record_list')}?country={record.country.code}"),
+            (record.beneficiary_reference, None),
+        ),
     }
     return render(request, "core/record_detail.html", context)
+
+
+# --- Countries -------------------------------------------------------------------------
+
+
+def _require_lep_admin(user) -> None:
+    if not user.is_lep_admin:
+        raise PermissionDenied
+
+
+@login_required
+def country_list(request):
+    """Every country with its rules and size, for LEP Administrators."""
+    user = request.user
+    _require_lep_admin(user)
+    countries = (
+        Country.objects.for_user(user)
+        .select_related("configuration")
+        .annotate(
+            district_count=Count("districts", distinct=True),
+            program_count=Count("programs", distinct=True),
+            record_count=Count("records", distinct=True),
+        )
+        .order_by("-is_active", "name")
+    )
+    rows = []
+    for country in countries:
+        config = getattr(country, "configuration", None)
+        rows.append(
+            {
+                "country": country,
+                "workflow": WORKFLOWS[config.workflow].label if config else "Standard",
+                "reference": country.reference_example(),
+            }
+        )
+    context = {
+        "rows": rows,
+        # Districts, programs and later edits live in the admin console (LEP staff only).
+        "can_edit": user.is_staff,
+    }
+    return render(request, "core/country_list.html", context)
+
+
+@login_required
+def country_create(request):
+    """Add a country with its rules and, optionally, its first districts and programs.
+
+    Everything is saved in one transaction, so a country never exists half set up.
+    """
+    user = request.user
+    _require_lep_admin(user)
+    data = request.POST if request.method == "POST" else None
+    country_form = CountryForm(data)
+    # The rules are validated against the new country's code (the reference prefix
+    # defaults to it), so they share its unsaved instance.
+    rules_form = CountryRulesForm(
+        data, instance=CountryConfiguration(country=country_form.instance)
+    )
+    reference_form = CountryReferenceDataForm(data)
+    forms_ = (country_form, rules_form, reference_form)
+    # A list, not a generator: every form is validated so all errors show at once.
+    if data is not None and all([form.is_valid() for form in forms_]):
+        districts = reference_form.cleaned_data["districts"]
+        programs = reference_form.cleaned_data["programs"]
+        with transaction.atomic():
+            country = country_form.save()
+            rules_form.instance.country = country
+            rules_form.save()
+            District.objects.bulk_create(
+                District(country=country, code=code, name=name) for code, name in districts
+            )
+            Program.objects.bulk_create(
+                Program(country=country, code=code, name=name) for code, name in programs
+            )
+        message = f"{country.name} added."
+        if not (districts and programs):
+            message += " Add its districts and programs before registering records."
+        messages.success(request, message)
+        return redirect("country_dashboard", pk=country.pk)
+    context = {
+        "country_form": country_form,
+        "rules_form": rules_form,
+        "reference_form": reference_form,
+        "can_edit": user.is_staff,
+        **_breadcrumbs(("Countries", reverse("country_list")), ("Add country", None)),
+    }
+    return render(request, "core/country_form.html", context)
 
 
 # --- Users ---------------------------------------------------------------------------
@@ -398,6 +504,10 @@ def user_list(request):
 
 
 LAST_RECORD_COUNTRY_KEY = "last_record_country"
+
+
+def _new_record_crumbs() -> dict:
+    return _breadcrumbs(("Records", reverse("record_list")), ("New record", None))
 
 
 def _country_for_new_record(request) -> Country | None:
