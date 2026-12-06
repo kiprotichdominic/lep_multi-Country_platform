@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Design. This document will be updated as the implementation is built. |
+| **Status** | Updated to match the implementation on `main`. Items that were designed but not built are marked **Not built**. |
 | **Audience** | Engineers and technical reviewers |
-| **Related** | [PRD.md](PRD.md) (requirements and data-flow diagrams) · [API.md](API.md) · [WIREFRAMES.md](WIREFRAMES.md) · [PLAN.md](PLAN.md) · TECHNICAL_DECISIONS.md (to come) |
+| **Related** | [PRD.md](PRD.md) (requirements and data-flow diagrams) · [API.md](API.md) · [WIREFRAMES.md](WIREFRAMES.md) · [PLAN.md](PLAN.md) · [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md) |
 | **AI assistance** | First draft written with AI assistance (Claude), working from the author's requirements and design decisions. The author owns and maintains the content. |
 
 ## 1. Purpose and scope
@@ -18,7 +18,7 @@ This document describes how the LEP platform is built:
 - the security design
 - how the platform is deployed and scaled
 
-It covers the prototype that is being built. It also describes the target deployment model that the prototype is designed to grow into.
+It covers the prototype as built. It also describes the target deployment model that the prototype is designed to grow into.
 
 ## 2. Architectural summary
 
@@ -34,10 +34,10 @@ It covers the prototype that is being built. It also describes the target deploy
 |---|---|---|
 | Language / runtime | Python 3.12 | Django 5.2 supports 3.10–3.13 |
 | Web framework | Django 5.2 (LTS) | Same as the starter |
-| API | Django REST Framework 3.15 | Viewsets, permissions, throttling, pagination |
+| API | Django REST Framework 3.18 | Viewsets, permissions, throttling, pagination |
 | API auth | djangorestframework-simplejwt 5.x | Access and refresh tokens, rotation, blacklist |
-| Filtering | django-filter 24.x | Declarative filters per list endpoint |
-| API docs | drf-spectacular 0.28 | OpenAPI 3 schema and Swagger UI |
+| Filtering | django-filter 26.x | Declarative filters per list endpoint |
+| API docs | drf-spectacular 0.30 | OpenAPI 3 schema and Swagger UI |
 | Database | PostgreSQL 16 (SQLite as a local fallback) | Selected with `DATABASE_URL` through dj-database-url, driver psycopg 3 |
 | Cache / rate-limit store | Redis 7 through Django's built-in `RedisCache` | LocMem cache in dev and tests |
 | UI | Django templates and Bootstrap 5.3.3 (CDN) | Same as the starter. No JS build step. |
@@ -110,7 +110,7 @@ flowchart TD
 | View / ViewSet | HTTP concerns: parse the request, call a service, pick the status code | Contain business rules or build unscoped querysets |
 | Serializer / Form | Shape and type validation | Decide which country a record belongs to |
 | Service | Business rules, configuration-driven validation, workflow, transactions | Know about HTTP |
-| QuerySet / Manager | Country scoping (`for_user`), aggregations | Be bypassed by `.objects.all()` in views or the API. From stage 8, a test will scan the views for this. |
+| QuerySet / Manager | Country scoping (`for_user`), aggregations | Be bypassed by `.objects.all()` in views or the API. Nothing checks this automatically yet; a test or lint rule for it is future work (§12). |
 | Model / DB | Integrity: foreign keys, unique constraints, check constraints | — |
 
 The request lifecycle and the access-decision diagrams are in [PRD §7.1–7.4](PRD.md#7-data-flow-and-access-design).
@@ -136,7 +136,7 @@ The request lifecycle and the access-decision diagrams are in [PRD §7.1–7.4](
    - **Access depends on `role`, never on `is_superuser`.** Superuser is a Django admin capability.
    - **Scoping can't be undone by later filters.** It can be chained before or after other filters, and a filter applied afterwards (such as a client's `?country=ESS`) can only narrow the result.
    - **Shared helpers.** `can_access_country()` and `for_country()` support permission checks and LEP drill-downs.
-   - **Every viewset** will get its queryset from `CountryScopedMixin.get_queryset()`, from stage 8.
+   - **Every API viewset** gets its queryset from `CountryScopedMixin.get_queryset()`, and the web views call `for_user()` directly.
    - **The Django admin is an LEP-only console** (`core/admin_site.py`). Its site admits only active LEP Admins, so a Country Admin or Officer is refused **even if `is_staff` or `is_superuser` is ticked on their account by mistake**. Country users work through the API and web UI instead.
    - **The admin is scoped anyway.** As a backstop, every admin list, inline and foreign-key dropdown also goes through `for_user()` (`countries/admin_scoping.py`), so relaxing the gate later couldn't leak data. A test fails if any admin for a model holding country data isn't scoped.
 2. **Write path** (`records/services.py`). **Every** create, edit and status change goes through `create_record()`, `update_record()` and `change_status()`, whether it comes from the admin, the API or the web UI:
@@ -159,8 +159,8 @@ The request lifecycle and the access-decision diagrams are in [PRD §7.1–7.4](
 4. **No existence leaks.** Object lookups go through the scoped queryset, so an object in another country returns 404, not 403.
 5. **Tests.**
    - `countries/tests/test_tenancy.py` runs every scoped model against every kind of user. The suite was **mutation-checked**: removing the country filter fails 34 tests, and failing open instead of closed fails 17.
-   - From stage 8, the API tests repeat the same matrix for every endpoint.
-6. **Optional: Postgres Row-Level Security.** Each request sets `SET app.country_id = …`, and a policy `USING (country_id = current_setting('app.country_id')::bigint)` enforces it. LEP Admins use a bypass role. This is documented and built only if time allows.
+   - The API tests repeat the same checks for every endpoint: lists contain only the user's country, and another country's objects return 404.
+6. **Postgres Row-Level Security: not built.** The proposed design: each request sets `SET app.country_id = …`, a policy `USING (country_id = current_setting('app.country_id')::bigint)` enforces it, and LEP Admins use a bypass role. It is the first item in [TECHNICAL_DECISIONS §3](TECHNICAL_DECISIONS.md#3-designed-but-not-built).
 
 ### 5.3 Country customisation
 
@@ -292,7 +292,7 @@ erDiagram
     }
 ```
 
-`AUDIT_LOG` is a P2 item. It will be built if time allows; otherwise it stays documented.
+`AUDIT_LOG` is **not built**. It is shown here as the proposed design; see [TECHNICAL_DECISIONS §3](TECHNICAL_DECISIONS.md#3-designed-but-not-built).
 
 ### 6.2 Constraints
 
@@ -329,7 +329,7 @@ Dashboards use one `GROUP BY` aggregate query per breakdown, never a count per r
 
 - **Two record identifiers:** a `bigint` primary key for joins, and a UUID `public_id` in URLs so record IDs can't be enumerated or counted.
 - **`extra_data` is JSONB:** country-specific fields don't need schema migrations. They are validated against the country's configuration, and the core fields stay in typed columns so they can be indexed and filtered.
-  - **People never type the JSON.** `records/extra_fields.py` turns each field a country selected into a typed form input: a number with min and max, text with a maximum length, a Yes/No choice, a date picker, or a dropdown. The Django admin uses it now and the web UI will use it later.
+  - **People never type the JSON.** `records/extra_fields.py` turns each field a country selected into a typed form input: a number with min and max, text with a maximum length, a Yes/No choice, a date picker, or a dropdown. Both the Django admin and the web UI's record form use it.
   - **The admin's add page starts by choosing the country.** That decides which districts, programmes and extra fields the form offers, and the country can't be changed on the form afterwards.
   - **The API keeps a JSON object.** `GET /countries/{id}/` describes the fields so clients know what to send.
 - **Status is a `varchar`, not a database enum:** valid values differ by country, so the configuration and the service validate them.
@@ -361,7 +361,7 @@ Dashboards use one `GROUP BY` aggregate query per breakdown, never a count per r
 | Data exposure | Serializers list their fields explicitly (never `__all__`). No password hashes and no internal record IDs are returned. Emails are only shown to admins. |
 | Transport and headers (prod) | `SECURE_SSL_REDIRECT`, HSTS, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`, `X_FRAME_OPTIONS=DENY`, `SECURE_CONTENT_TYPE_NOSNIFF`, a strict `ALLOWED_HOSTS`, CORS limited to an allow-list |
 | Secrets | Environment variables only. In production `DEBUG` defaults to off and the app refuses to start with the development secret key. |
-| Service-to-service (cell model) | mTLS between the central platform and a cell, plus a service account JWT with a read-only `lep_service` scope |
+| Service-to-service (cell model, **design only**) | mTLS between the central platform and a cell, plus a service account JWT with a read-only `lep_service` scope |
 
 ## 8. Configuration and environments
 
@@ -381,8 +381,8 @@ Settings are split into `ve_platform/settings/{base,dev,test,prod}.py`, chosen w
 
 ## 9. Observability (prototype level)
 
-- Structured logging to stdout, with a request ID and user ID on each line. Request bodies and tokens are never logged.
-- `GET /health/` reports liveness. A readiness check that also tests the database and Redis is planned.
+- Plain-text logging to stdout (`LOG_LEVEL`). Request bodies and tokens are never logged. JSON logs with a request ID on each line are **not built** yet.
+- `GET /health/` reports liveness. A readiness check that also tests the database and Redis is **not built**.
 - Throttling and authentication failures are logged at `WARNING` so abuse can be spotted.
 
 ## 10. Deployment architecture
@@ -418,7 +418,7 @@ flowchart TB
 - **Default:** countries share the central deployment, which is cheapest to run.
 - **When regulation requires it:** a country runs as its own cell with its own database in its own jurisdiction. The central platform only pulls **aggregated statistics** through the API, so beneficiary-level data never leaves the country.
 - **One codebase and one image:** cells differ only by environment variables and data. Releases go through CI/CD to central first and then to each cell in turn, with health checks between them.
-- The central dashboard talks to a `CountryStatsSource` interface. A local implementation reads the database, and a remote implementation calls the API. Moving a country into a cell therefore doesn't change dashboard code.
+- **Not built:** the central dashboard would talk to a `CountryStatsSource` interface, with a local implementation that reads the database and a remote one that calls the API, so moving a country into a cell wouldn't change dashboard code. Today `dashboards/services.py` queries the database directly.
 
 ## 11. Scalability
 
@@ -434,11 +434,11 @@ flowchart TB
 
 | Item | Notes |
 |---|---|
-| Missed scoping in new code | Mitigated by the shared mixin, isolation tests, and RLS (planned) |
+| Missed scoping in new code | Mitigated by the shared mixin and isolation tests. Next: RLS (not built) and a check that flags unscoped queries in views. |
 | Configuration grows too complex | Schema validation. Behaviour that is truly different goes into a registered workflow class rather than more configuration keys. |
 | Users who work in several countries | Introduce `CountryMembership` and change `for_user` to filter on the user's set of countries |
 | SSO / identity provider | Swap simplejwt for OIDC (for example Keycloak or Azure AD) when LEP has an IdP |
 | Error monitoring | Sentry or similar, with personal data scrubbed |
-| Audit trail UI and data export | After the P2 audit log exists |
+| Audit trail | Not built; proposed design in §6.1 |
 
-Answers to the assessment's reflection questions will go in TECHNICAL_DECISIONS.md.
+Answers to the assessment's reflection questions are in [TECHNICAL_DECISIONS.md §4](TECHNICAL_DECISIONS.md#4-reflection-questions).

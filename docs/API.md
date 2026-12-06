@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Design-first spec. It will be checked against the implementation and the generated OpenAPI schema. |
+| **Status** | Checked against the implementation on `main`: the status codes, error envelope and rate limiting were verified against a running server with the seeded demo data. The generated OpenAPI schema at `/api/v1/schema/` is the field-level reference. |
 | **Base URL** | `http://localhost:8000/api/v1/` |
 | **Format** | JSON (`Content-Type: application/json`). Dates are ISO 8601. Timestamps are UTC. |
 | **Interactive docs** | Swagger UI at `/api/v1/docs/` · OpenAPI schema at `/api/v1/schema/`. Open in development; outside development, only LEP Administrators can open them (`Try it out` acts on live data). |
