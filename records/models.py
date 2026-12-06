@@ -6,6 +6,7 @@ from django.db import models
 from django.db.models import Q
 
 from countries.models import Country, District, Program, TimeStampedModel
+from countries.tenancy import TenantScopedQuerySet
 
 
 class OperationalRecord(TimeStampedModel):
@@ -46,6 +47,8 @@ class OperationalRecord(TimeStampedModel):
         related_name="created_records",
         help_text="Users are deactivated, not deleted, so authorship is never lost.",
     )
+
+    objects = TenantScopedQuerySet.as_manager()
 
     # Declared for type checkers; Django adds these at runtime.
     country_id: int

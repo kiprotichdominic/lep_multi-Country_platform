@@ -12,6 +12,7 @@ from .presets import (
     reference_example,
 )
 from .rules import CountryRules
+from .tenancy import CountryQuerySet, TenantScopedQuerySet
 from .validators import (
     country_code_validator,
     currency_code_validator,
@@ -58,6 +59,8 @@ class Country(TimeStampedModel):
         validators=[currency_code_validator],
         help_text="Three-letter currency code, e.g. USD.",
     )
+
+    objects = CountryQuerySet.as_manager()
 
     class Meta(TimeStampedModel.Meta):
         ordering = ["name"]
@@ -123,6 +126,8 @@ class CountryConfiguration(TimeStampedModel):
     required_fields = models.JSONField(default=list, blank=True)
     version = models.PositiveIntegerField(default=1, editable=False)
 
+    objects = TenantScopedQuerySet.as_manager()
+
     class Meta(TimeStampedModel.Meta):
         verbose_name = "country configuration"
 
@@ -170,6 +175,8 @@ class CountryReferenceData(TimeStampedModel):
         help_text="Short code, unique within the country, e.g. MEE.",
     )
     name = models.CharField(max_length=100)
+
+    objects = TenantScopedQuerySet.as_manager()
 
     class Meta(TimeStampedModel.Meta):
         abstract = True
