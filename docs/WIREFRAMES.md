@@ -47,7 +47,7 @@ The UI is not graded heavily. It exists to show the backend behaviour working: r
 | S7 | Users list | `/users/` | ✅ all | ✅ own | — (hidden; 403 if opened directly) |
 | S8 | Error pages | 403 / 404 / 429 | ✅ | ✅ | ✅ |
 | — | Admin (Django admin) | `/admin/` | ✅ configuration | — | — |
-| — | API docs (Swagger) | `/api/v1/docs/` | ✅ | ✅ | ✅ |
+| — | API docs (Swagger) | `/api/v1/docs/` | ✅ | — (hidden; 403 if opened directly) | — (hidden; 403 if opened directly) |
 
 ## 2. Navigation by role
 
@@ -77,7 +77,7 @@ Navbar items per role:
 | Records | ✅ | ✅ | ✅ |
 | Users | ✅ | ✅ | ❌ |
 | Admin | ✅ | ❌ | ❌ |
-| API docs | ✅ | ✅ | ✅ |
+| API docs | ✅ | ❌ | ❌ |
 | Country badge (top right) | ❌ (scope shown by the dashboard country switcher) | e.g. `Essos` | e.g. `Essos` |
 | Log out (sidebar bottom and user menu) | ✅ | ✅ | ✅ |
 
@@ -173,7 +173,7 @@ All figures come from the aggregation service, so none are hardcoded. Each numbe
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ LEP Platform   Dashboard  Records  Users  API docs        [Essos] ▾ │
+│ LEP Platform   Dashboard  Records  Users                  [Essos] ▾ │
 ├──────────────────────────────────────────────────────────────────────┤
 │ Essos                                      Currency: ESD · UTC+3     │
 │                                                                      │
@@ -199,7 +199,7 @@ LEP Admins also see a "← Back to consolidated" link and a selector to switch c
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ LEP Platform   Dashboard  Records  Users  API docs        [Essos] ▾ │
+│ LEP Platform   Dashboard  Records  Users                  [Essos] ▾ │
 ├──────────────────────────────────────────────────────────────────────┤
 │ Records (85)                                       [ + New record ] │
 │                                                                      │

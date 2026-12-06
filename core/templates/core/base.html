@@ -52,7 +52,9 @@
         {% if request.user.is_lep_admin and request.user.is_staff %}
         <li><a class="app-nav-link" href="{% url 'admin:index' %}" target="_blank" rel="noopener"><i class="bi bi-gear" aria-hidden="true"></i> Admin console <span class="visually-hidden">(opens in a new tab)</span><i class="bi bi-box-arrow-up-right ms-auto app-nav-external" aria-hidden="true"></i></a></li>
         {% endif %}
+        {% if request.user.is_lep_admin %}
         <li><a class="app-nav-link" href="{% url 'api:v1:docs' %}" target="_blank" rel="noopener"><i class="bi bi-code-square" aria-hidden="true"></i> API docs <span class="visually-hidden">(opens in a new tab)</span><i class="bi bi-box-arrow-up-right ms-auto app-nav-external" aria-hidden="true"></i></a></li>
+        {% endif %}
         <li>
           <form method="post" action="{% url 'logout' %}">
             {% csrf_token %}

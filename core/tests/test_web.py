@@ -344,6 +344,14 @@ class TestAppShell:
         assert "app-nav-heading" not in hq_page
         assert reverse("country_dashboard", args=[world["ESS"].pk]) in hq_page
 
+    def test_api_docs_link_is_for_lep_admins_only(self, client, world):
+        docs = reverse("api:v1:docs")
+        officer_page = page_text(login(client, world["officer"]).get(reverse("dashboard")))
+        hq_page = page_text(login(client, LEPAdminFactory()).get(reverse("dashboard")))
+
+        assert docs not in officer_page
+        assert docs in hq_page
+
     def test_current_page_is_highlighted(self, client, world):
         content = page_text(login(client, world["officer"]).get(reverse("record_list")))
 

@@ -7,7 +7,7 @@ from rest_framework import exceptions
 from rest_framework.request import Request
 from rest_framework.test import APIClient, APIRequestFactory
 
-from accounts.tests.factories import UserFactory
+from accounts.tests.factories import LEPAdminFactory, UserFactory
 from api.pagination import StandardPagination
 
 
@@ -51,9 +51,9 @@ class TestDocs:
         assert api.get(reverse("api:v1:schema")).status_code == 401
         assert api.get(reverse("api:v1:docs")).status_code == 401
 
-    def test_logged_in_user_can_read_schema_and_docs(self):
+    def test_lep_admin_can_read_schema_and_docs(self):
         api = APIClient()
-        api.force_authenticate(UserFactory())
+        api.force_authenticate(LEPAdminFactory())
 
         schema = api.get(reverse("api:v1:schema"), HTTP_ACCEPT="application/vnd.oai.openapi")
         docs = api.get(reverse("api:v1:docs"))
@@ -61,3 +61,14 @@ class TestDocs:
         assert schema.status_code == 200
         assert b"/api/v1/auth/token/" in schema.content
         assert docs.status_code == 200
+
+    def test_other_users_cannot_read_schema_or_docs(self, client):
+        officer = UserFactory()
+        api = APIClient()
+        api.force_authenticate(officer)
+        client.force_login(officer)
+
+        assert api.get(reverse("api:v1:schema")).status_code == 403
+        docs = client.get(reverse("api:v1:docs"))
+        assert docs.status_code == 403
+        assert "Not allowed" in docs.content.decode()  # the app's 403 page, not raw JSON

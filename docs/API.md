@@ -5,7 +5,7 @@
 | **Status** | Design-first spec. It will be checked against the implementation and the generated OpenAPI schema. |
 | **Base URL** | `http://localhost:8000/api/v1/` |
 | **Format** | JSON (`Content-Type: application/json`). Dates are ISO 8601. Timestamps are UTC. |
-| **Interactive docs** | Swagger UI at `/api/v1/docs/` · OpenAPI schema at `/api/v1/schema/`. Open in development; outside development, they require login. |
+| **Interactive docs** | Swagger UI at `/api/v1/docs/` · OpenAPI schema at `/api/v1/schema/`. Open in development; outside development, only LEP Administrators can open them (`Try it out` acts on live data). |
 | **Related** | [ARCHITECTURE.md](ARCHITECTURE.md) · [PRD.md](PRD.md) |
 | **AI assistance** | First draft written with AI assistance (Claude), working from the author's requirements and design decisions. The author owns and maintains the content. |
 
