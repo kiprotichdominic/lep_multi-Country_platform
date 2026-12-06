@@ -137,6 +137,8 @@ The request lifecycle and the access-decision diagrams are in [PRD §7.1–7.4](
    - **Scoping can't be undone by later filters.** It can be chained before or after other filters, and a filter applied afterwards (such as a client's `?country=ESS`) can only narrow the result.
    - **Shared helpers.** `can_access_country()` and `for_country()` support permission checks and LEP drill-downs.
    - **Every viewset** will get its queryset from `CountryScopedMixin.get_queryset()`, from stage 8.
+   - **The Django admin is an LEP-only console** (`core/admin_site.py`). Its site admits only active LEP Admins, so a Country Admin or Officer is refused **even if `is_staff` or `is_superuser` is ticked on their account by mistake**. Country users work through the API and web UI instead.
+   - **The admin is scoped anyway.** As a backstop, every admin list, inline and foreign-key dropdown also goes through `for_user()` (`countries/admin_scoping.py`), so relaxing the gate later couldn't leak data. A test fails if any admin for a model holding country data isn't scoped.
 2. **Write path.** `RecordService.create()` sets `country` from `user.country` for country roles. A `country` value in the request body is ignored for them and required from LEP Admins.
 3. **Relational integrity.** The service checks that the district and programme belong to the record's country. In Postgres, a composite foreign key on `(district_id, country_id)` → `District(id, country_id)` is created by a migration, so the database rejects a mismatch even if the code is wrong.
 4. **No existence leaks.** Object lookups go through the scoped queryset, so an object in another country returns 404, not 403.
@@ -332,7 +334,7 @@ Dashboards use one `GROUP BY` aggregate query per breakdown, never a count per r
 | Concern | Design |
 |---|---|
 | Authentication | Browser: Django sessions, CSRF protection, `HttpOnly` cookies. API: JWT with a 15-minute access token and a 1-day refresh token that rotates and is blacklisted after use. |
-| Authorization | Role permission classes (`IsLEPAdmin`, `IsCountryAdminOrAbove`, …) plus country scoping at the queryset level (§5.2) |
+| Authorization | Role permission classes (`IsLEPAdmin`, `IsCountryAdminOrAbove`, …) plus country scoping at the queryset level (§5.2). The Django admin only admits active LEP Admins, whatever the staff flags say. |
 | Rate limiting | DRF throttles stored in Redis: `anon` 20/min, `user` 120/min, scoped `auth` 5/min and `record_create` 30/min. Over the limit returns 429 with `Retry-After`. |
 | Brute force | The token endpoint and HTML login are limited by the `auth` scope |
 | Input validation | Serializer and form type checks, then service rules from configuration, then database constraints |

@@ -5,6 +5,7 @@ from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.utils.html import format_html
 
+from .admin_scoping import TenantScopedAdminMixin
 from .models import Country, CountryConfiguration, District, Program
 from .presets import FIELD_CHOICES, WORKFLOWS
 
@@ -81,7 +82,7 @@ class EffectiveRulesMixin:
         return format_html("<pre>{}</pre>", json.dumps(rules, indent=2))
 
 
-class CountryConfigurationInline(EffectiveRulesMixin, admin.StackedInline):
+class CountryConfigurationInline(TenantScopedAdminMixin, EffectiveRulesMixin, admin.StackedInline):
     """Configuration is created and edited on the country's own page."""
 
     model = CountryConfiguration
@@ -98,20 +99,20 @@ class CountryConfigurationInline(EffectiveRulesMixin, admin.StackedInline):
         return CONFIG_FIELDSETS
 
 
-class DistrictInline(admin.TabularInline):
+class DistrictInline(TenantScopedAdminMixin, admin.TabularInline):
     model = District
     fields = ["code", "name"]
     extra = 0
 
 
-class ProgramInline(admin.TabularInline):
+class ProgramInline(TenantScopedAdminMixin, admin.TabularInline):
     model = Program
     fields = ["code", "name", "is_active"]
     extra = 0
 
 
 @admin.register(Country)
-class CountryAdmin(admin.ModelAdmin):
+class CountryAdmin(TenantScopedAdminMixin, admin.ModelAdmin):
     list_display = ["name", "code", "workflow", "is_active", "timezone", "currency"]
     list_filter = ["is_active"]
     list_select_related = ["configuration"]
@@ -126,7 +127,7 @@ class CountryAdmin(admin.ModelAdmin):
 
 
 @admin.register(CountryConfiguration)
-class CountryConfigurationAdmin(EffectiveRulesMixin, admin.ModelAdmin):
+class CountryConfigurationAdmin(TenantScopedAdminMixin, EffectiveRulesMixin, admin.ModelAdmin):
     """Overview of all configurations. New ones are added from the country page."""
 
     form = CountryConfigurationForm
@@ -141,7 +142,7 @@ class CountryConfigurationAdmin(EffectiveRulesMixin, admin.ModelAdmin):
 
 
 @admin.register(District)
-class DistrictAdmin(admin.ModelAdmin):
+class DistrictAdmin(TenantScopedAdminMixin, admin.ModelAdmin):
     list_display = ["name", "code", "country"]
     list_filter = ["country"]
     list_select_related = ["country"]
@@ -149,7 +150,7 @@ class DistrictAdmin(admin.ModelAdmin):
 
 
 @admin.register(Program)
-class ProgramAdmin(admin.ModelAdmin):
+class ProgramAdmin(TenantScopedAdminMixin, admin.ModelAdmin):
     list_display = ["name", "code", "country", "is_active"]
     list_filter = ["country", "is_active"]
     list_select_related = ["country"]

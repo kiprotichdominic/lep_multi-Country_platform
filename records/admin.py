@@ -2,6 +2,8 @@ from django import forms
 from django.contrib import admin
 from django.core.exceptions import ObjectDoesNotExist
 
+from countries.admin_scoping import TenantScopedAdminMixin
+
 from .models import OperationalRecord
 
 
@@ -43,7 +45,7 @@ class OperationalRecordAdminForm(forms.ModelForm):
 
 
 @admin.register(OperationalRecord)
-class OperationalRecordAdmin(admin.ModelAdmin):
+class OperationalRecordAdmin(TenantScopedAdminMixin, admin.ModelAdmin):
     """Platform-operator view. Country users work through the API and web UI."""
 
     form = OperationalRecordAdminForm
