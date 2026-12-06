@@ -7,7 +7,7 @@
   with their role and country. {{ page.paginator.count }} in total.
 </p>
 {% endblock %}
-{% block page_actions %}{% if can_manage %}<a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'admin:accounts_user_add' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add user</a>{% endif %}{% endblock %}
+{% block page_actions %}<a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'user_create' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add user</a>{% endblock %}
 {% block body %}
 <form method="get" class="row g-2 align-items-center justify-content-end" role="search" aria-label="Filter users">
   <div class="col-sm-6 col-lg-4 col-xl-3">
@@ -36,21 +36,22 @@
         <th scope="col">Role</th>
         {% if show_country %}<th scope="col">Country</th>{% endif %}
         <th scope="col">Status</th>
-        {% if can_manage %}<th scope="col"><span class="visually-hidden">Edit</span></th>{% endif %}
+        <th scope="col" class="text-end app-col-actions">Actions</th>
       </tr>
     </thead>
     <tbody>
     {% for u in page %}
       <tr>
-        <td class="app-cell-primary">{{ u.get_full_name|default:u.username }}</td>
+        <td class="app-cell-primary"><a href="{% url 'user_detail' u.pk %}">{{ u.get_full_name|default:u.username }}</a></td>
         <td>{{ u.username }}</td>
         <td>{{ u.email|default:"-" }}</td>
         <td>{{ u.get_role_display }}</td>
         {% if show_country %}<td>{{ u.country.name|default:"HQ" }}</td>{% endif %}
-        <td>{% if u.is_active %}Active{% else %}<span class="text-danger">Inactive</span>{% endif %}</td>
-        {% if can_manage %}
-        <td class="text-end"><a href="{% url 'admin:accounts_user_change' u.pk %}">Edit<span class="visually-hidden">, {{ u.username }}</span></a></td>
-        {% endif %}
+        <td>{% if u.is_active %}<span class="badge rounded-pill text-bg-success">Active</span>{% else %}<span class="badge rounded-pill text-bg-secondary">Inactive</span>{% endif %}</td>
+        <td class="text-end"><div class="app-row-actions">
+          <a class="app-icon-btn" href="{% url 'user_detail' u.pk %}" aria-label="View {{ u.username }}" data-bs-toggle="tooltip" data-bs-title="View {{ u.username }}"><i class="bi bi-eye" aria-hidden="true"></i></a>
+          {% if u.pk in manageable %}<a class="app-icon-btn" href="{% url 'user_edit' u.pk %}" aria-label="Edit {{ u.username }}" data-bs-toggle="tooltip" data-bs-title="Edit {{ u.username }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>{% endif %}
+        </div></td>
       </tr>
     {% empty %}
       <tr><td class="app-empty" colspan="7">No users match.</td></tr>
@@ -58,6 +59,5 @@
     </tbody>
   </table>
 </div>
-{% if not can_manage %}<p class="text-body-secondary small mt-3">Read-only. Accounts are managed by LEP Administrators.</p>{% endif %}
 {% include "core/_pagination.html" %}
 {% endblock %}

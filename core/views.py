@@ -15,13 +15,14 @@ from __future__ import annotations
 import datetime
 
 from django.contrib import messages
+from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Count, ProtectedError
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -49,7 +50,10 @@ from records.services import (
 from .forms import (
     CountryForm,
     CountryRulesForm,
+    DistrictAddForm,
+    ProgramAddForm,
     RecordForm,
+    UserAccountForm,
     district_formset,
     program_formset,
 )
@@ -431,19 +435,56 @@ def country_create(request):
     return _country_form_page(request, Country())
 
 
-@login_required
-def country_detail(request, pk: int):
-    """One country's settings, rules, districts and programs, with its actions."""
+def _admin_country(request, pk: int) -> Country:
     _require_lep_admin(request.user)
-    country = get_object_or_404(
+    return get_object_or_404(
         Country.objects.for_user(request.user)
         .select_related("configuration")
         .annotate(record_count=Count("records")),
         pk=pk,
     )
+
+
+@login_required
+def country_detail(request, pk: int):
+    """One country's settings, rules, districts and programs, with its actions."""
+    return _render_country_detail(request, _admin_country(request, pk))
+
+
+# The kinds of reference data that can be added from the country detail page.
+REFERENCE_ADD_FORMS = {"districts": DistrictAddForm, "programs": ProgramAddForm}
+
+
+@login_required
+@require_POST
+def country_reference_add(request, pk: int, kind: str):
+    """Add one district or program to a country, from its detail page."""
+    country = _admin_country(request, pk)
+    form_class = REFERENCE_ADD_FORMS.get(kind)
+    if form_class is None:
+        raise Http404
+    form = form_class(country, request.POST, prefix=form_class.noun)
+    if not form.is_valid():
+        return _render_country_detail(request, country, {kind: form}, open_form=kind)
+    try:
+        row = form.save()
+    except IntegrityError:
+        # Rare: the same code or name added at the same moment by someone else.
+        form.add_error(None, f"That {form.noun} was just added by someone else.")
+        return _render_country_detail(request, country, {kind: form}, open_form=kind)
+    messages.success(request, f"{row.name} ({row.code}) added to {country.name}.")
+    return redirect(reverse("country_detail", args=[country.pk]) + f"#{kind}")
+
+
+def _render_country_detail(request, country: Country, bound=None, open_form=None):
     rules = country.get_rules()
     config = getattr(country, "configuration", None)
     workflow = WORKFLOWS[config.workflow if config else "standard"]
+    bound = bound or {}
+    add_forms = {
+        kind: bound.get(kind) or form_class(country, prefix=form_class.noun)
+        for kind, form_class in REFERENCE_ADD_FORMS.items()
+    }
     context = {
         "country": country,
         "workflow": workflow,
@@ -452,11 +493,20 @@ def country_detail(request, pk: int):
             {"label": spec.label or name, "required": spec.required}
             for name, spec in rules.extra_fields.items()
         ],
+        "required_fields": [
+            spec.label or name for name, spec in rules.extra_fields.items() if spec.required
+        ],
+        "config": config,
+        "reference_prefix": country.reference_format()[0],
+        "reference_digits": country.reference_format()[1],
         "version": config.version if config else None,
         "districts": country.districts.annotate(record_count=Count("records")).order_by("name"),
         "programs": country.programs.annotate(record_count=Count("records")).order_by(
             "-is_active", "name"
         ),
+        "district_form": add_forms["districts"],
+        "program_form": add_forms["programs"],
+        "open_form": open_form,
         **_breadcrumbs(("Countries", reverse("country_list")), (country.name, None)),
     }
     return render(request, "core/country_detail.html", context)
@@ -580,11 +630,39 @@ def _save_reference_rows(formset, country: Country) -> None:
 # --- Users ---------------------------------------------------------------------------
 
 
+def _require_user_manager(user) -> None:
+    """LEP Admins manage every account; Country Admins those of their own country."""
+    if not (user.is_lep_admin or user.is_country_admin):
+        raise PermissionDenied
+
+
+def _can_manage(viewer, account) -> bool:
+    """Whether ``viewer`` may change ``account`` (already scoped to the viewer).
+
+    Never an account with more power than the viewer's own: changing its
+    password would hand that power over.
+    """
+    if account.is_lep_admin and not viewer.is_lep_admin:
+        return False
+    if account.is_superuser and not viewer.is_superuser:
+        return False
+    if account.is_staff and not viewer.is_staff:
+        return False
+    return viewer.is_lep_admin or viewer.is_country_admin
+
+
+def _managed_account(request, pk: int) -> User:
+    _require_user_manager(request.user)
+    account = get_object_or_404(User.objects.for_user(request.user), pk=pk)
+    if not _can_manage(request.user, account):
+        raise PermissionDenied
+    return account
+
+
 @login_required
 def user_list(request):
     user = request.user
-    if not (user.is_lep_admin or user.is_country_admin):
-        raise PermissionDenied
+    _require_user_manager(user)
     users = User.objects.for_user(user).select_related("country").order_by("username")
     role = request.GET.get("role", "")
     if role in Role.values:
@@ -601,10 +679,121 @@ def user_list(request):
         "filters": request.GET,
         "querystring": query.urlencode(),
         "show_country": sees_all_countries(user),
-        # Accounts are edited in the admin console, which only LEP staff may use.
-        "can_manage": user.is_lep_admin and user.is_staff,
+        "manageable": {account.pk for account in page if _can_manage(user, account)},
     }
     return render(request, "core/user_list.html", context)
+
+
+@login_required
+def user_create(request):
+    _require_user_manager(request.user)
+    return _user_form_page(request, User())
+
+
+@login_required
+def user_edit(request, pk: int):
+    return _user_form_page(request, _managed_account(request, pk))
+
+
+@login_required
+@require_POST
+def user_set_active(request, pk: int):
+    """Deactivate (or reactivate) an account. Its records stay; it can't sign in."""
+    account = _managed_account(request, pk)
+    name = account.get_full_name() or account.username
+    if account.pk == request.user.pk:
+        messages.error(request, "You can't deactivate your own account.")
+        return redirect("user_detail", pk=account.pk)
+    account.is_active = request.POST.get("active") == "1"
+    account.save(update_fields=["is_active"])
+    if account.is_active:
+        messages.success(request, f"{name} can sign in again.")
+    else:
+        messages.success(request, f"{name} deactivated. The records they registered are kept.")
+    return redirect("user_detail", pk=account.pk)
+
+
+def _user_form_page(request, account: User):
+    is_new = account.pk is None
+    saved_name = account.get_full_name() or account.username  # The form edits the instance.
+    data = request.POST if request.method == "POST" else None
+    form = UserAccountForm(request.user, data, instance=account)
+    if data is not None and form.is_valid():
+        try:
+            with transaction.atomic():
+                account = form.save()
+        except IntegrityError:
+            # Rare: the same username saved at the same moment by someone else.
+            form.add_error("username", "That username is already taken.")
+        else:
+            if account.pk == request.user.pk and form.cleaned_data.get("password1"):
+                update_session_auth_hash(request, account)  # Stay signed in.
+            name = account.get_full_name() or account.username
+            messages.success(request, f"{name} added." if is_new else f"{name} saved.")
+            return redirect("user_detail", pk=account.pk)
+
+    users = ("Users", reverse("user_list"))
+    if is_new:
+        title, crumbs = "Add user", [users, ("Add user", None)]
+    else:
+        title = f"Edit {saved_name}"
+        crumbs = [users, (saved_name, reverse("user_detail", args=[account.pk])), ("Edit", None)]
+    context = {
+        "is_new": is_new,
+        "title": title,
+        "form": form,
+        "account": account,
+        "country_name": None if request.user.is_lep_admin else request.user.country.name,
+        "admin_console": not is_new and request.user.is_lep_admin and request.user.is_staff,
+        **_breadcrumbs(*crumbs),
+    }
+    return render(request, "core/user_form.html", context)
+
+
+ROLE_SCOPE = {
+    Role.LEP_ADMIN: "All countries: dashboards, records, country rules and users.",
+    Role.COUNTRY_ADMIN: "One country: its dashboard, records and users.",
+    Role.COUNTRY_OFFICER: "One country: its dashboard and records.",
+}
+
+
+@login_required
+def user_detail(request, pk: int):
+    """One account, with its edit and deactivate actions. Same audience and scope
+    as the user list."""
+    viewer = request.user
+    _require_user_manager(viewer)
+    account = get_object_or_404(
+        User.objects.for_user(viewer).select_related("country").prefetch_related("groups"),
+        pk=pk,
+    )
+    # Only records the viewer may see count, so a country admin never learns
+    # about another country's records through this page.
+    records = (
+        OperationalRecord.objects.for_user(viewer)
+        .filter(created_by=account)
+        .select_related("country", "program")
+    )
+    by_status = dict(
+        records.order_by().values_list("status").annotate(n=Count("id")).values_list("status", "n")
+    )
+    context = {
+        "account": account,
+        "role_scope": ROLE_SCOPE.get(account.role, ""),
+        "groups": [group.name for group in account.groups.all()],
+        "record_count": sum(by_status.values()),
+        "by_status": sorted(by_status.items(), key=lambda item: -item[1]),
+        "recent": records[:10],
+        "show_country": sees_all_countries(viewer),
+        "can_manage": _can_manage(viewer, account),
+        "is_self": account.pk == viewer.pk,
+        "admin_console": viewer.is_lep_admin and viewer.is_staff,
+        **_breadcrumbs(
+            ("Users", reverse("user_list")),
+            (account.get_full_name() or account.username, None),
+        ),
+    }
+    return render(request, "core/user_detail.html", context)
 
 
 # --- Helpers -------------------------------------------------------------------------

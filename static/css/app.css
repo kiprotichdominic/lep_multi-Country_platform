@@ -390,6 +390,27 @@ textarea.form-control:not(.app-outlined *) { font-size: .875rem; border-color: v
 .app-table-form .app-col-code { width: 7.5rem; }
 .app-table-form .app-col-code .form-control { min-width: 5.5rem; text-transform: uppercase; }
 
+/* Actions column: as narrow as its icons, so spare width goes to the data columns. */
+.app-col-actions { width: 1%; white-space: nowrap; }
+
+/* Several icon actions in one cell sit side by side. */
+.app-row-actions { display: inline-flex; gap: .25rem; }
+
+/* Icon-only row action (pencil = edit) with a tooltip naming the record. */
+.app-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 2.25rem; height: 2.25rem; border-radius: .375rem;
+  font-size: 1.125rem; line-height: 1;
+  color: #111827; text-decoration: none;
+  transition: background-color 150ms var(--app-ease), color 150ms var(--app-ease);
+}
+/* Beats .app-table a (teal links) so table icons stay black until hovered. */
+.app-table a.app-icon-btn { color: #111827; font-weight: normal; }
+.app-icon-btn:hover, .app-icon-btn:focus-visible,
+.app-table a.app-icon-btn:hover, .app-table a.app-icon-btn:focus-visible { background: var(--app-mint); color: var(--app-accent); }
+.app-icon-btn:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
+.tooltip { --bs-tooltip-bg: var(--app-forest); --bs-tooltip-font-size: .75rem; }
+
 /* Confirmation dialog for dangerous actions (core/base.html). */
 .app-confirm-icon {
   display: inline-flex; align-items: center; justify-content: center;
@@ -609,7 +630,46 @@ textarea.form-control:not(.app-outlined *) { font-size: .875rem; border-color: v
 .app-form-card { outline: 0; border: 1px solid var(--app-border); }
 .app-form-card-header { padding: 1rem 1.5rem; border-bottom: 1px solid var(--app-border); }
 .app-form-group { padding: 1.5rem; }
+/* Detail rows inside a bordered card: label | value, a divider between rows. */
+.app-kv { margin: 0; }
+.app-kv > div {
+  display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr; gap: .25rem 1.5rem;
+  padding: .875rem 1.5rem; border-top: 1px solid var(--app-border);
+}
+.app-kv > div:first-child { border-top: 0; }
+.app-kv dt { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--app-muted); padding-top: .15rem; }
+.app-kv dd { margin: 0; color: #111827; font-weight: 500; word-break: break-word; }
+.app-kv-stacked > div { grid-template-columns: 1fr; }
+.app-kv a { color: var(--app-accent); text-decoration: none; }
+.app-kv a:hover { color: var(--app-forest); text-decoration: underline; }
+@media (max-width: 575.98px) { .app-kv > div { grid-template-columns: 1fr; } }
+.app-form-card .app-table thead th { border-top: 0; }
+/* Tabs inside a card: an underline bar under the card's top edge. */
+.app-tabs-header { padding: 0 1rem; border-bottom: 1px solid var(--app-border); }
+.app-tabs { gap: .25rem; margin-bottom: -1px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.app-tabs .nav-link {
+  display: inline-flex; align-items: center; white-space: nowrap;
+  padding: .9rem .75rem; font-size: .875rem; font-weight: 500; color: var(--app-muted);
+  background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  transition: color 150ms var(--app-ease), border-color 150ms var(--app-ease);
+}
+.app-tabs .nav-link:hover { color: var(--app-forest); border-bottom-color: var(--app-border); }
+.app-tabs .nav-link.active { color: var(--app-accent); border-bottom-color: var(--app-accent); }
+.app-tabs .nav-link:focus-visible { outline: 2px solid var(--app-accent); outline-offset: -2px; }
+.app-tab-count {
+  margin-left: .4rem; padding: 0 .45rem; min-width: 1.4rem; text-align: center;
+  font-size: .75rem; line-height: 1.25rem; border-radius: 999px;
+  background: var(--app-hover); color: var(--app-muted); border: 1px solid var(--app-border);
+}
+.app-tabs .nav-link.active .app-tab-count { background: var(--app-mint); color: var(--app-accent); border-color: #d6e9d3; }
 .app-form-group + .app-form-group { border-top: 1px solid var(--app-border); }
+
+/* Note and primary action above a table inside a tab (country districts/programs). */
+.app-pane-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: .85rem 1rem; border-bottom: 1px solid var(--app-border);
+}
+@media (max-width: 575.98px) { .app-pane-toolbar { flex-direction: column; align-items: stretch; } }
 
 /* Checkboxes, radios and switches in the primary colour, as MUI does. */
 .form-check-input:checked { background-color: var(--app-accent); border-color: var(--app-accent); }

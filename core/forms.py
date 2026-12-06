@@ -5,8 +5,11 @@ from __future__ import annotations
 import zoneinfo
 
 from django import forms
+from django.contrib.auth import password_validation
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 
+from accounts.models import COUNTRY_ROLES, Role, User
 from countries.forms import CountryConfigurationForm
 from countries.models import Country, District, Program
 from countries.presets import MAX_REFERENCE_DIGITS, MIN_REFERENCE_DIGITS, WORKFLOWS
@@ -294,3 +297,162 @@ program_formset = forms.modelformset_factory(
     extra=0,
     can_delete=True,
 )
+
+
+class ReferenceDataAddForm(forms.ModelForm):
+    """Add one district or program to a country, from its detail page.
+
+    The country is fixed by the page, so codes and names are checked against
+    that country's existing rows here, where the error can be shown.
+    """
+
+    noun = "row"
+
+    def __init__(self, country: Country, *args, **kwargs):
+        kwargs.setdefault("instance", self._meta.model(country=country))
+        super().__init__(*args, **kwargs)
+        self.country = country
+        self.fields["code"].widget.attrs.update(maxlength=10, autocomplete="off")
+        self.fields["code"].help_text = "Up to 10 letters or digits. Fixed once saved."
+        _style(self)
+
+    def clean_code(self):
+        code = self.cleaned_data["code"].strip().upper()
+        if self._meta.model.objects.filter(country=self.country, code=code).exists():
+            raise ValidationError(f"Another {self.noun} already uses {code}.")
+        return code
+
+    def clean_name(self):
+        name = self.cleaned_data["name"].strip()
+        if self._meta.model.objects.filter(country=self.country, name__iexact=name).exists():
+            raise ValidationError(f"Another {self.noun} is already called {name}.")
+        return name
+
+
+class DistrictAddForm(ReferenceDataAddForm):
+    noun = "district"
+
+    class Meta:
+        model = District
+        fields = ["name", "code"]
+
+
+class ProgramAddForm(ReferenceDataAddForm):
+    noun = "program"
+
+    class Meta:
+        model = Program
+        fields = ["name", "code"]
+
+
+# --- Users ----------------------------------------------------------------------------
+
+
+class UserAccountForm(forms.ModelForm):
+    """Add or edit an account from the web UI.
+
+    The choices are limited by who is editing, so the form can never hand out
+    more access than the editor has:
+
+    * Country Administrators manage Country Admins and Officers of their own
+      country only; the country is always theirs and is not asked for.
+    * Nobody changes their own role or country, so no one can lock themselves out.
+
+    Admin-console flags (staff, superuser, groups) stay in the admin console.
+    The password is required for a new account and optional when editing.
+    """
+
+    password1 = forms.CharField(
+        label="Password",
+        strip=False,
+        required=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+    )
+    password2 = forms.CharField(
+        label="Confirm password",
+        strip=False,
+        required=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+    )
+
+    class Meta:
+        model = User
+        fields = ["first_name", "last_name", "username", "email", "role", "country"]
+        widgets = {"username": forms.TextInput(attrs={"autocomplete": "off"})}
+
+    def __init__(self, editor: User, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.editor = editor
+        self.is_new = self.instance.pk is None
+        allowed = (
+            Role.choices
+            if editor.is_lep_admin
+            else [(role.value, role.label) for role in COUNTRY_ROLES]
+        )
+        self.fields["role"].choices = [("", "Choose a role"), *allowed]
+        if editor.is_lep_admin:
+            country = self.fields["country"]
+            # Active countries, plus the account's own even if it was deactivated.
+            country.queryset = (
+                Country.objects.for_user(editor)
+                .filter(Q(is_active=True) | Q(pk=self.instance.country_id))
+                .order_by("name")
+            )
+            country.empty_label = "Choose a country"
+            country.help_text = "Required for country roles."
+        else:
+            del self.fields["country"]
+            self.instance.country = editor.country
+        if self.instance.pk is not None and self.instance.pk == editor.pk:
+            for name in ("role", "country"):
+                if name in self.fields:
+                    self.fields[name].disabled = True
+            self.fields["role"].help_text = "You can't change your own role."
+        if self.is_new:
+            self.fields["password1"].required = self.fields["password2"].required = True
+        else:
+            self.fields["password1"].label = "New password"
+            self.fields["password2"].label = "Confirm new password"
+            self.fields["password1"].help_text = "Leave both empty to keep the current password."
+        if self.is_new:
+            self.fields["first_name"].widget.attrs["autofocus"] = True
+        _style(self)
+
+    def clean_username(self):
+        username = self.cleaned_data["username"].strip()
+        taken = User.objects.filter(username__iexact=username).exclude(pk=self.instance.pk)
+        if taken.exists():
+            raise ValidationError("That username is already taken.")
+        return username
+
+    def clean(self):
+        cleaned = super().clean()
+        role = cleaned.get("role")
+        if "country" in self.fields:
+            if role == Role.LEP_ADMIN:
+                cleaned["country"] = None  # LEP Administrators belong to no country.
+            elif role in COUNTRY_ROLES and cleaned.get("country") is None:
+                self.add_error("country", "Choose the country this person works in.")
+        password1, password2 = cleaned.get("password1"), cleaned.get("password2")
+        if (password1 or password2) and password1 != password2:
+            self.add_error("password2", "The two passwords don't match.")
+        return cleaned
+
+    def _post_clean(self):
+        # Validate the password once the instance has the typed username and email,
+        # so "too similar to the username" is caught.
+        super()._post_clean()
+        password = self.cleaned_data.get("password1")
+        if password and not self.has_error("password2"):
+            try:
+                password_validation.validate_password(password, self.instance)
+            except ValidationError as error:
+                self.add_error("password1", error)
+
+    def save(self, commit=True):
+        account = super().save(commit=False)
+        if self.cleaned_data.get("password1"):
+            account.set_password(self.cleaned_data["password1"])
+        if commit:
+            account.save()
+        return account

@@ -161,6 +161,23 @@ action goes ahead, as the server still enforces every rule.
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
 <script src="{% static 'js/forms.js' %}"></script>
+<script>
+  // Tabbed cards ([data-tabs]): open the tab named in the URL (#records) and
+  // keep the URL in step, so a reload or a shared link lands on the same tab.
+  document.querySelectorAll('[data-tabs]').forEach(function (card) {
+    var fromHash = location.hash && card.querySelector('[data-bs-target="#pane-' + location.hash.slice(1) + '"]');
+    if (fromHash) bootstrap.Tab.getOrCreateInstance(fromHash).show();
+    card.querySelectorAll('[data-bs-toggle="tab"]').forEach(function (button) {
+      button.addEventListener("shown.bs.tab", function () {
+        history.replaceState(null, "", "#" + button.dataset.bsTarget.replace("#pane-", ""));
+      });
+    });
+  });
+  // Bootstrap tooltips are opt-in: any element with data-bs-toggle="tooltip".
+  document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
+    bootstrap.Tooltip.getOrCreateInstance(el);
+  });
+</script>
 {% if request.user.is_authenticated %}
 <script>
   (function () {

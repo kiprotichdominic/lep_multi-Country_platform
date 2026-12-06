@@ -131,7 +131,7 @@ The UI is server-rendered Django templates with Bootstrap 5.3.3, as in the start
 | FR-28 | A records list with the same filters and pagination as the API, scoped to the user's country. | P0 |
 | FR-29 | A record creation form whose district and programme options and extra fields come from the user's country configuration. | P1 |
 | FR-30 | A record detail page that offers only the status transitions the country allows. | P1 |
-| FR-31 | A read-only users list for LEP Admins and Country Admins. | P1 |
+| FR-31 | A users list, plus add, edit and deactivate pages, for LEP Admins (all accounts) and Country Admins (Country Admins and Officers in their own country). | P1 |
 | FR-32 | Custom 403, 404 and 429 pages that never reveal internal details. | P1 |
 | FR-33 | Country reference data and configuration managed through Django admin. | P0 |
 

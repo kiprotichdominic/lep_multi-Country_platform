@@ -17,8 +17,8 @@
         <th scope="col" class="text-end">Districts</th>
         <th scope="col" class="text-end">Programs</th>
         <th scope="col" class="text-end">Records</th>
-        <th scope="col">Status</th>
-        <th scope="col"><span class="visually-hidden">Edit</span></th>
+        <th scope="col" class="ps-5">Status</th>
+        <th scope="col" class="text-end app-col-actions">Actions</th>
       </tr>
     </thead>
     <tbody>
@@ -32,8 +32,8 @@
         <td class="text-end">{{ c.district_count }}</td>
         <td class="text-end">{{ c.program_count }}</td>
         <td class="text-end">{{ c.record_count }}</td>
-        <td>{% if c.is_active %}Active{% else %}<span class="text-danger">Inactive</span>{% endif %}</td>
-        <td class="text-end"><a href="{% url 'country_edit' c.pk %}">Edit<span class="visually-hidden">, {{ c.name }}</span></a></td>
+        <td class="ps-5">{% if c.is_active %}<span class="badge rounded-pill text-bg-success">Active</span>{% else %}<span class="badge rounded-pill text-bg-secondary">Inactive</span>{% endif %}</td>
+        <td class="text-end"><div class="app-row-actions"><a class="app-icon-btn" href="{% url 'country_detail' c.pk %}" aria-label="View {{ c.name }}" data-bs-toggle="tooltip" data-bs-title="View {{ c.name }}"><i class="bi bi-eye" aria-hidden="true"></i></a><a class="app-icon-btn" href="{% url 'country_edit' c.pk %}" aria-label="Edit {{ c.name }}" data-bs-toggle="tooltip" data-bs-title="Edit {{ c.name }}"><i class="bi bi-pencil" aria-hidden="true"></i></a></div></td>
       </tr>
       {% endwith %}
     {% empty %}

@@ -592,7 +592,7 @@ curl "http://localhost:8000/api/v1/users/?role=COUNTRY_OFFICER" -H "Authorizatio
 ```
 
 - **Fields never returned:** `password`, `is_superuser`, `is_staff`, `user_permissions`, `groups`, `last_login`, `date_joined`.
-- **Read-only:** `POST`, `PUT`, `PATCH` and `DELETE` return `405`. Accounts are managed by LEP Admins in the admin console.
+- **Read-only:** `POST`, `PUT`, `PATCH` and `DELETE` return `405`. Accounts are managed in the web UI (`/users/`) by LEP Admins and Country Admins.
 - **The list always takes 2 database queries.**
 
 ### 6.9 `GET /health/`

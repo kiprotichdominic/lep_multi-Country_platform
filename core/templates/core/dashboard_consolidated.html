@@ -44,19 +44,20 @@
         <table class="app-table">
           <thead><tr><th scope="col">Country</th>
             {% for status in statuses %}<th scope="col" class="text-end">{{ status|status_label }}</th>{% endfor %}
-            <th scope="col" class="text-end">Total</th></tr></thead>
+            <th scope="col" class="text-end">Total</th><th scope="col" class="text-end app-col-actions">Actions</th></tr></thead>
           <tbody>
           {% for country in rows %}
             <tr><td class="app-cell-primary"><a href="{% url 'country_dashboard' country.id %}">{{ country.name }}</a></td>
               {% for status, count in country.cells %}
                 <td class="text-end">{% if count is None %}n/a{% else %}<a href="{% url 'record_list' %}?country={{ country.code }}&status={{ status }}">{{ count }}</a>{% endif %}</td>
               {% endfor %}
-              <td class="text-end app-cell-primary">{{ country.beneficiaries }}</td></tr>
+              <td class="text-end app-cell-primary">{{ country.beneficiaries }}</td>
+              <td class="text-end"><a class="app-icon-btn" href="{% url 'country_dashboard' country.id %}" aria-label="View {{ country.name }} dashboard" data-bs-toggle="tooltip" data-bs-title="View {{ country.name }} dashboard"><i class="bi bi-eye" aria-hidden="true"></i></a></td></tr>
           {% endfor %}
           </tbody>
           <tfoot><tr><th scope="row">Total</th>
             {% for status, count in stats.by_status.items %}<td class="text-end">{{ count }}</td>{% endfor %}
-            <td class="text-end">{{ stats.totals.beneficiaries }}</td></tr></tfoot>
+            <td class="text-end">{{ stats.totals.beneficiaries }}</td><td></td></tr></tfoot>
         </table>
       </div>
     </div>

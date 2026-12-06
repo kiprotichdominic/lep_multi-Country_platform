@@ -1,0 +1,30 @@
+{% comment %}
+Dialog with a form that adds one district or program to the country on the page.
+Expects: form, kind ("districts"/"programs"), noun, title, open (the kind whose
+form came back with errors, so it reopens on load).
+{% endcomment %}
+<div class="modal fade" id="add-{{ noun }}" tabindex="-1" aria-labelledby="add-{{ noun }}-title" aria-hidden="true" data-reference-modal data-kind="{{ kind }}"{% if open == kind %} data-open{% endif %}>
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content app-card" method="post" action="{% url 'country_reference_add' country.pk kind %}" novalidate>
+      {% csrf_token %}
+      <div class="modal-header border-0 px-4 pt-4 pb-2">
+        <div>
+          <h2 class="h6 fw-semibold mb-1" id="add-{{ noun }}-title">{{ title }}</h2>
+          <p class="small text-body-secondary mb-0">To {{ country.name }}. {% if noun == "program" %}It can take records straight away.{% else %}Records can be registered in it straight away.{% endif %}</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body px-4 pb-0">
+        {% for error in form.non_field_errors %}<div class="alert alert-danger py-2 small">{{ error }}</div>{% endfor %}
+        <div class="row gx-4 pt-2">
+          {% include "core/_form_field.html" with field=form.name col="col-12" %}
+          {% include "core/_form_field.html" with field=form.code col="col-12" %}
+        </div>
+      </div>
+      <div class="modal-footer border-0 pt-0 px-4 pb-4">
+        <button type="button" class="btn btn-outline-secondary app-btn-light" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary px-4">{{ title }}</button>
+      </div>
+    </form>
+  </div>
+</div>

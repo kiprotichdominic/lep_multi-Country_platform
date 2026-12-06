@@ -7,7 +7,7 @@
 </div>
   <div class="table-responsive">
     <table class="app-table">
-      <thead><tr><th scope="col">Reference</th>{% if show_country %}<th scope="col">Country</th>{% endif %}<th scope="col">Program</th><th scope="col">Status</th><th scope="col">Registered</th></tr></thead>
+      <thead><tr><th scope="col">Reference</th>{% if show_country %}<th scope="col">Country</th>{% endif %}<th scope="col">Program</th><th scope="col">Status</th><th scope="col">Registered</th><th scope="col" class="text-end app-col-actions">Actions</th></tr></thead>
       <tbody>
       {% for record in latest %}
         <tr>
@@ -16,9 +16,10 @@
           <td>{{ record.program.name }}</td>
           <td><span class="badge rounded-pill text-bg-{{ record.status|status_badge }}">{{ record.status|status_label }}</span></td>
           <td>{{ record.registration_date|date:"Y-m-d" }}</td>
+          <td class="text-end"><a class="app-icon-btn" href="{% url 'record_detail' record.public_id %}" aria-label="View {{ record.beneficiary_reference }}" data-bs-toggle="tooltip" data-bs-title="View {{ record.beneficiary_reference }}"><i class="bi bi-eye" aria-hidden="true"></i></a></td>
         </tr>
       {% empty %}
-        <tr><td class="app-empty" colspan="5">No records yet.</td></tr>
+        <tr><td class="app-empty" colspan="6">No records yet.</td></tr>
       {% endfor %}
       </tbody>
     </table>

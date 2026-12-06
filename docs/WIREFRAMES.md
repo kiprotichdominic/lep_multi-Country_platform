@@ -25,7 +25,7 @@ The UI is not graded heavily. It exists to show the backend behaviour working: r
 - **LEP Admins pick the country on the new-record form itself.** The form's districts, programmes and extra fields depend on it, so changing it reloads the form for that country, keeping the reference and date already typed. It starts on the country they used last. Country users have no picker; the form is fixed to their own country.
 - **Status changes are buttons for the allowed moves only**, rather than a dropdown.
 - **The beneficiary reference is optional** and generated when left blank.
-- **The users page is read-only.** Accounts are managed in the admin console.
+- **Users are added and edited in the app** (`/users/new/`, `/users/<id>/edit/`), with deactivate/reactivate on the user's page. Country Admins manage Country Admins and Officers of their own country only. Nobody changes their own role or country, deactivates themselves, or edits an account with more admin-console access than their own. Staff, superuser and group flags stay in the admin console.
 - **Dashboards follow a card-based admin style**, with:
   - KPI cards with mini charts and a ↑/↓ % against the previous 30 days
   - a monthly registrations chart with 3 / 6 / 12-month ranges
@@ -284,7 +284,7 @@ Only the transitions this country allows are shown as buttons. The server checks
 │ │ essos_admin    │ Country Admin    │ Essos    │   ✓    │            │
 │ │ essos_officer  │ Country Officer  │ Essos    │   ✓    │            │
 │ └────────────────┴──────────────────┴──────────┴────────┘            │
-│ Read-only in the prototype; user management is done in Django admin. │
+│ Add user and Edit open in-app forms (role-limited; see S7 notes).    │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 

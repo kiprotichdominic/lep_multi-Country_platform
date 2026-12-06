@@ -5,6 +5,7 @@ import datetime
 import pytest
 from django.urls import reverse
 
+from accounts.models import User
 from accounts.tests.factories import CountryAdminFactory, LEPAdminFactory, UserFactory
 from countries.models import Country
 from countries.tests.factories import (
@@ -268,6 +269,43 @@ class TestUsers:
         assert {"essos_admin", "essos_officer"} <= {u.username for u in page}
         assert {u.country_id for u in page} == {world["ESS"].pk}  # no HQ, no Westeros
 
+    def test_user_list_links_each_account_to_its_detail_page(self, client, world):
+        admin = CountryAdminFactory(country=world["ESS"])
+
+        content = page_text(login(client, admin).get(reverse("user_list")))
+
+        assert reverse("user_detail", args=[world["officer"].pk]) in content
+        assert f'aria-label="View {world["officer"].username}"' in content
+
+    def test_user_detail_shows_the_account_and_its_record_count(self, client, world):
+        officer = world["officer"]
+        OperationalRecordFactory.create_batch(2, country=world["ESS"], created_by=officer)
+        admin = CountryAdminFactory(country=world["ESS"])
+
+        response = login(client, admin).get(reverse("user_detail", args=[officer.pk]))
+
+        assert response.status_code == 200
+        assert response.context["account"] == officer
+        assert response.context["record_count"] == 2
+        assert len(response.context["recent"]) == 2
+        assert sum(count for _, count in response.context["by_status"]) == 2
+        assert "/change/" not in page_text(response)  # country admins cannot edit accounts
+
+    def test_country_admin_cannot_open_another_countrys_user(self, client, world):
+        other = UserFactory(country=world["WES"], username="westeros_officer")
+        admin = CountryAdminFactory(country=world["ESS"])
+
+        response = login(client, admin).get(reverse("user_detail", args=[other.pk]))
+
+        assert response.status_code == 404
+
+    def test_officers_cannot_open_user_details(self, client, world):
+        response = login(client, world["officer"]).get(
+            reverse("user_detail", args=[world["officer"].pk])
+        )
+
+        assert response.status_code == 403
+
 
 class TestLoginPage:
     def test_login_page_renders_without_the_app_shell(self, client):
@@ -316,22 +354,21 @@ class TestAppShell:
 
 
 class TestListTables:
-    def test_lep_staff_can_add_and_edit_users_through_the_admin(self, client, world):
-        hq = LEPAdminFactory(is_staff=True)
+    def test_users_are_added_and_edited_in_the_app(self, client, world):
+        content = page_text(login(client, LEPAdminFactory()).get(reverse("user_list")))
 
-        content = page_text(login(client, hq).get(reverse("user_list")))
+        assert reverse("user_create") in content
+        assert reverse("user_edit", args=[world["officer"].pk]) in content
+        assert "/admin/" not in content.split("<main", 1)[-1]  # no admin-console links
 
-        assert reverse("admin:accounts_user_add") in content
-        assert reverse("admin:accounts_user_change", args=[world["officer"].pk]) in content
-
-    def test_country_admin_sees_a_read_only_users_table(self, client, world):
+    def test_country_admin_gets_no_edit_link_for_staff_accounts(self, client, world):
         admin = CountryAdminFactory(country=world["ESS"])
+        staff = UserFactory(country=world["ESS"], is_staff=True)
 
         content = page_text(login(client, admin).get(reverse("user_list")))
 
-        assert reverse("admin:accounts_user_add") not in content
-        assert "/change/" not in content
-        assert "Read-only" in content
+        assert reverse("user_edit", args=[world["officer"].pk]) in content
+        assert reverse("user_edit", args=[staff.pk]) not in content
 
     def test_record_rows_link_to_their_detail_page(self, client, world):
         record = world["ESS"].records.first()
@@ -339,7 +376,7 @@ class TestListTables:
         content = page_text(login(client, world["officer"]).get(reverse("record_list")))
 
         assert reverse("record_detail", args=[record.public_id]) in content
-        assert f'<span class="visually-hidden">, {record.beneficiary_reference}</span>' in content
+        assert f'aria-label="View {record.beneficiary_reference}"' in content
 
 
 class TestDashboardCharts:
@@ -727,10 +764,117 @@ class TestCountryDetail:
         assert reverse("country_edit", args=[ess.pk]) in text
         assert response.context["back_url"] == reverse("country_list")
 
+    def test_configuration_tab_shows_every_setting(self, client, world):
+        ess = world["ESS"]
+        CountryConfigurationFactory(
+            country=ess,
+            reference_prefix="ESX",
+            reference_digits=4,
+            extra_fields=["village"],
+            required_fields=["village"],
+        )
+
+        response = login(client, LEPAdminFactory()).get(reverse("country_detail", args=[ess.pk]))
+        text = page_text(response)
+
+        assert 'id="pane-configuration"' in text and "Edit configuration" in text
+        assert response.context["reference_prefix"] == "ESX"
+        assert response.context["reference_digits"] == 4
+        assert response.context["required_fields"] == ["Village"]
+        assert "ESX-0001" in text
+
+    def test_country_without_configuration_shows_the_defaults(self, client, world):
+        ess = world["ESS"]
+
+        response = login(client, LEPAdminFactory()).get(reverse("country_detail", args=[ess.pk]))
+
+        assert response.context["config"] is None
+        assert response.context["reference_prefix"] == "ESS"
+        assert "Set up configuration" in page_text(response)
+
     def test_country_users_cannot_open_it(self, client, world):
         url = reverse("country_detail", args=[world["ESS"].pk])
 
         assert login(client, world["officer"]).get(url).status_code == 403
+
+
+class TestAddReferenceDataFromDetail:
+    def url(self, country, kind):
+        return reverse("country_reference_add", args=[country.pk, kind])
+
+    def test_detail_page_offers_add_forms(self, client, world):
+        ess = world["ESS"]
+        text = page_text(
+            login(client, LEPAdminFactory()).get(reverse("country_detail", args=[ess.pk]))
+        )
+
+        assert self.url(ess, "districts") in text and self.url(ess, "programs") in text
+
+    def test_lep_admin_adds_a_district(self, client, world):
+        ess = world["ESS"]
+
+        response = login(client, LEPAdminFactory()).post(
+            self.url(ess, "districts"), {"district-name": " Pentos ", "district-code": "pen"}
+        )
+
+        assert response.status_code == 302
+        assert response["Location"] == reverse("country_detail", args=[ess.pk]) + "#districts"
+        assert ess.districts.filter(code="PEN", name="Pentos").exists()
+
+    def test_lep_admin_adds_an_active_program(self, client, world):
+        ess = world["ESS"]
+
+        login(client, LEPAdminFactory()).post(
+            self.url(ess, "programs"), {"program-name": "School Meals", "program-code": "MEALS"}
+        )
+
+        assert ess.programs.get(code="MEALS").is_active
+
+    def test_codes_and_names_clash_only_within_the_country(self, client, world):
+        ess = world["ESS"]
+        before = ess.programs.count()
+
+        response = login(client, LEPAdminFactory()).post(
+            self.url(ess, "programs"), {"program-name": "cash transfers", "program-code": "CASH"}
+        )
+
+        form = response.context["program_form"]
+        assert response.status_code == 200
+        assert response.context["open_form"] == "programs"
+        assert "code" in form.errors and "name" in form.errors
+        assert ess.programs.count() == before
+        # The same code is fine in another country.
+        DistrictFactory(country=world["WES"], code="PEN", name="Pentos")
+        login(client, LEPAdminFactory()).post(
+            self.url(ess, "districts"), {"district-name": "Pentos", "district-code": "PEN"}
+        )
+        assert ess.districts.filter(code="PEN").exists()
+
+    def test_invalid_code_is_refused(self, client, world):
+        ess = world["ESS"]
+
+        response = login(client, LEPAdminFactory()).post(
+            self.url(ess, "districts"), {"district-name": "Bad", "district-code": "no spaces!"}
+        )
+
+        assert "code" in response.context["district_form"].errors
+        assert not ess.districts.filter(name="Bad").exists()
+
+    def test_unknown_kind_is_404(self, client, world):
+        response = login(client, LEPAdminFactory()).post(self.url(world["ESS"], "villages"), {})
+
+        assert response.status_code == 404
+
+    def test_only_lep_admins_add(self, client, world):
+        ess = world["ESS"]
+        data = {"district-name": "Pentos", "district-code": "PEN"}
+
+        url = self.url(ess, "districts")
+        assert login(client, world["officer"]).post(url, data).status_code == 403
+        admin = CountryAdminFactory(country=ess)
+        assert login(client, admin).post(self.url(ess, "districts"), data).status_code == 403
+        assert login(client, LEPAdminFactory()).get(self.url(ess, "districts")).status_code == 405
+        assert not ess.districts.filter(code="PEN").exists()
 
 
 class TestEditCountry:
@@ -966,3 +1110,250 @@ def test_timezone_choices_group_by_region_and_keep_a_saved_legacy_alias():
     assert ("America/Argentina/Buenos_Aires", "Argentina / Buenos Aires") in choices["America"]
     assert choices["Other"] == [("US/Pacific", "US/Pacific")]
     assert "Other" not in dict(_timezone_choices("Africa/Nairobi"))
+
+
+# --- Managing users ---------------------------------------------------------------------
+
+NEW_PASSWORD = "Tangerine-Harbour-42"
+
+
+def account_data(**overrides):
+    data = {
+        "first_name": "Arya",
+        "last_name": "Stark",
+        "username": "arya",
+        "email": "arya@example.org",
+        "role": "COUNTRY_OFFICER",
+        "password1": NEW_PASSWORD,
+        "password2": NEW_PASSWORD,
+    }
+    data.update(overrides)
+    return data
+
+
+def edit_data(account, **overrides):
+    data = {
+        "first_name": account.first_name,
+        "last_name": account.last_name,
+        "username": account.username,
+        "email": account.email,
+        "role": account.role,
+        "country": account.country_id or "",
+        "password1": "",
+        "password2": "",
+    }
+    data.update(overrides)
+    return data
+
+
+class TestManageUsers:
+    @pytest.mark.parametrize("name", ["user_create", "user_edit", "user_set_active"])
+    def test_officers_cannot_manage_users(self, client, world, name):
+        args = [] if name == "user_create" else [world["officer"].pk]
+
+        response = login(client, world["officer"]).post(reverse(name, args=args), account_data())
+
+        assert response.status_code == 403
+
+    def test_lep_admin_adds_a_country_user(self, client, world):
+        data = account_data(country=world["WES"].pk)
+
+        response = login(client, LEPAdminFactory()).post(reverse("user_create"), data)
+
+        account = User.objects.get(username="arya")
+        assert response.status_code == 302
+        assert response["Location"] == reverse("user_detail", args=[account.pk])
+        assert (account.role, account.country, account.get_full_name()) == (
+            "COUNTRY_OFFICER",
+            world["WES"],
+            "Arya Stark",
+        )
+        assert account.check_password(NEW_PASSWORD)
+        assert not (account.is_staff or account.is_superuser)
+
+    def test_lep_admin_adds_an_lep_admin_without_a_country(self, client, world):
+        # A country picked before switching the role to LEP Admin is dropped.
+        data = account_data(role="LEP_ADMIN", country=world["WES"].pk)
+
+        login(client, LEPAdminFactory()).post(reverse("user_create"), data)
+
+        assert User.objects.get(username="arya").country is None
+
+    def test_country_role_needs_a_country(self, client, world):
+        response = login(client, LEPAdminFactory()).post(reverse("user_create"), account_data())
+
+        assert response.status_code == 200
+        assert "country" in response.context["form"].errors
+        assert not User.objects.filter(username="arya").exists()
+
+    def test_country_admin_adds_users_to_their_own_country_only(self, client, world):
+        admin = CountryAdminFactory(country=world["ESS"])
+        # Any country sent in the body is ignored.
+        data = account_data(country=world["WES"].pk)
+
+        login(client, admin).post(reverse("user_create"), data)
+
+        assert User.objects.get(username="arya").country == world["ESS"]
+
+    def test_country_admin_cannot_create_an_lep_admin(self, client, world):
+        admin = CountryAdminFactory(country=world["ESS"])
+
+        response = login(client, admin).post(reverse("user_create"), account_data(role="LEP_ADMIN"))
+
+        assert "role" in response.context["form"].errors
+        assert not User.objects.filter(username="arya").exists()
+        assert 'value="LEP_ADMIN"' not in page_text(response)  # not even offered
+
+    @pytest.mark.parametrize(
+        ("overrides", "field"),
+        [
+            ({"password2": "Something-Else-99"}, "password2"),
+            ({"password1": "password", "password2": "password"}, "password1"),
+            ({"password1": "", "password2": ""}, "password1"),
+            ({"username": "ESSOS_OFFICER"}, "username"),  # taken, whatever the case
+        ],
+    )
+    def test_invalid_details_are_shown_on_the_fields(self, client, world, overrides, field):
+        data = account_data(country=world["ESS"].pk, **overrides)
+
+        response = login(client, LEPAdminFactory()).post(reverse("user_create"), data)
+
+        assert field in response.context["form"].errors
+        assert not User.objects.filter(email="arya@example.org").exists()
+
+    def test_edit_form_starts_from_current_values(self, client, world):
+        officer = world["officer"]
+
+        response = login(client, LEPAdminFactory()).get(reverse("user_edit", args=[officer.pk]))
+
+        form = response.context["form"]
+        assert form["username"].value() == officer.username
+        assert form["country"].value() == officer.country_id
+        assert not form.fields["password1"].required
+
+    def test_country_admin_edits_a_user_and_keeps_the_password(self, client, world):
+        officer = world["officer"]
+        admin = CountryAdminFactory(country=world["ESS"])
+        data = edit_data(officer, first_name="Daenerys", role="COUNTRY_ADMIN")
+
+        response = login(client, admin).post(reverse("user_edit", args=[officer.pk]), data)
+
+        officer.refresh_from_db()
+        assert response.status_code == 302
+        assert (officer.first_name, officer.role) == ("Daenerys", "COUNTRY_ADMIN")
+        assert officer.country == world["ESS"]
+        assert officer.check_password("pass-for-tests-only")
+
+    def test_setting_a_new_password(self, client, world):
+        officer = world["officer"]
+        data = edit_data(officer, password1=NEW_PASSWORD, password2=NEW_PASSWORD)
+
+        login(client, LEPAdminFactory()).post(reverse("user_edit", args=[officer.pk]), data)
+
+        officer.refresh_from_db()
+        assert officer.check_password(NEW_PASSWORD)
+
+    def test_country_admin_cannot_manage_another_countrys_user(self, client, world):
+        other = UserFactory(country=world["WES"])
+        admin = login(client, CountryAdminFactory(country=world["ESS"]))
+
+        assert admin.get(reverse("user_edit", args=[other.pk])).status_code == 404
+        assert admin.post(reverse("user_set_active", args=[other.pk])).status_code == 404
+
+    def test_country_admin_cannot_promote_to_lep_admin(self, client, world):
+        officer = world["officer"]
+        admin = CountryAdminFactory(country=world["ESS"])
+
+        login(client, admin).post(
+            reverse("user_edit", args=[officer.pk]), edit_data(officer, role="LEP_ADMIN")
+        )
+
+        officer.refresh_from_db()
+        assert officer.role == "COUNTRY_OFFICER"
+
+    @pytest.mark.parametrize(
+        ("editor", "target"),
+        [
+            # Taking over a more powerful account by setting its password.
+            ({"role": "COUNTRY_ADMIN"}, {"is_staff": True}),
+            ({"role": "LEP_ADMIN", "country": None}, {"is_superuser": True}),
+            (
+                {"role": "LEP_ADMIN", "country": None},
+                {"is_staff": True, "role": "LEP_ADMIN", "country": None},
+            ),
+        ],
+    )
+    def test_nobody_edits_a_more_powerful_account(self, client, world, editor, target):
+        editor = UserFactory(**{"country": world["ESS"], **editor})
+        target = UserFactory(**{"country": world["ESS"], **target})
+
+        response = login(client, editor).get(reverse("user_edit", args=[target.pk]))
+
+        assert response.status_code == 403
+
+    def test_nobody_changes_their_own_role_or_country(self, client, world):
+        admin = CountryAdminFactory(country=world["ESS"])
+        data = edit_data(admin, first_name="Renamed", role="COUNTRY_OFFICER")
+
+        login(client, admin).post(reverse("user_edit", args=[admin.pk]), data)
+
+        admin.refresh_from_db()
+        assert (admin.first_name, admin.role) == ("Renamed", "COUNTRY_ADMIN")
+
+    def test_changing_your_own_password_keeps_you_signed_in(self, client, world):
+        hq = LEPAdminFactory()
+        data = edit_data(hq, password1=NEW_PASSWORD, password2=NEW_PASSWORD)
+
+        login(client, hq).post(reverse("user_edit", args=[hq.pk]), data)
+
+        assert client.get(reverse("user_list")).status_code == 200
+
+    def test_deactivate_and_reactivate(self, client, world):
+        officer = world["officer"]
+        admin = login(client, CountryAdminFactory(country=world["ESS"]))
+        url = reverse("user_set_active", args=[officer.pk])
+
+        admin.post(url, {"active": "0"})
+        officer.refresh_from_db()
+        assert not officer.is_active
+
+        admin.post(url, {"active": "1"})
+        officer.refresh_from_db()
+        assert officer.is_active
+
+    def test_nobody_deactivates_themselves(self, client, world):
+        admin = CountryAdminFactory(country=world["ESS"])
+
+        login(client, admin).post(reverse("user_set_active", args=[admin.pk]), {"active": "0"})
+
+        admin.refresh_from_db()
+        assert admin.is_active
+
+    def test_set_active_needs_post(self, client, world):
+        response = login(client, LEPAdminFactory()).get(
+            reverse("user_set_active", args=[world["officer"].pk])
+        )
+
+        assert response.status_code == 405
+
+    def test_detail_page_offers_edit_and_deactivate(self, client, world):
+        officer = world["officer"]
+
+        text = page_text(
+            login(client, CountryAdminFactory(country=world["ESS"])).get(
+                reverse("user_detail", args=[officer.pk])
+            )
+        )
+
+        assert reverse("user_edit", args=[officer.pk]) in text
+        assert reverse("user_set_active", args=[officer.pk]) in text
+        assert 'data-confirm-title="Deactivate' in text
+
+    def test_only_lep_admins_are_asked_for_a_country(self, client, world):
+        hq_page = page_text(login(client, LEPAdminFactory()).get(reverse("user_create")))
+        admin = CountryAdminFactory(country=world["ESS"])
+        country_page = page_text(login(client, admin).get(reverse("user_create")))
+
+        assert 'name="country"' in hq_page and 'value="LEP_ADMIN"' in hq_page
+        assert 'name="country"' not in country_page and 'value="LEP_ADMIN"' not in country_page
+        assert "Create an account in Essos." in country_page

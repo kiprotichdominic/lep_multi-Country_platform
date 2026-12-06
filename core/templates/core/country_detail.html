@@ -21,71 +21,98 @@
 {% endif %}
 
 <div class="row g-3">
-  <div class="col-xl-8 d-flex flex-column gap-3">
-    <div class="card app-card"><div class="card-body p-4">
-      <h2 class="app-card-title mb-3">Country</h2>
-      <dl class="row g-3 mb-0 app-fields">
-        <div class="col-sm-6 col-lg-3"><dt>Name</dt><dd>{{ country.name }}</dd></div>
-        <div class="col-sm-6 col-lg-3"><dt>Code</dt><dd>{{ country.code }}</dd></div>
-        <div class="col-sm-6 col-lg-3"><dt>Timezone</dt><dd>{{ country.timezone }}</dd></div>
-        <div class="col-sm-6 col-lg-3"><dt>Currency</dt><dd>{{ country.currency }}</dd></div>
-      </dl>
-    </div></div>
-
-    <div class="card app-card"><div class="card-body p-4">
-      <h2 class="app-card-title mb-3">Record rules{% if version %} <span class="text-body-secondary fw-normal text-lowercase">· v{{ version }}</span>{% endif %}</h2>
-      <dl class="row g-3 mb-0 app-fields">
-        <div class="col-sm-6"><dt>Workflow</dt><dd>{{ workflow.label }}</dd></div>
-        <div class="col-sm-6"><dt>Example reference</dt><dd><code>{{ country.reference_example }}</code></dd></div>
-        <div class="col-12"><dt>Statuses</dt>
-          <dd class="d-flex flex-wrap gap-1">{% for status in statuses %}<span class="badge rounded-pill text-bg-{{ status|status_badge }}">{{ status|status_label }}</span>{% endfor %}</dd></div>
-        <div class="col-12"><dt>Extra record fields</dt>
-          <dd>{% for field in extra %}{{ field.label }}{% if field.required %} <span class="text-body-secondary">(required)</span>{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-body-secondary">None</span>{% endfor %}</dd></div>
-      </dl>
-    </div></div>
-
-    <div class="row g-3">
-      <div class="col-lg-6">
-        <h2 class="app-card-title mb-2">Districts</h2>
-        <div class="app-table-wrap">
-          <table class="app-table">
-            <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col" class="text-end">Records</th></tr></thead>
+  <div class="col-xl-8">
+    <section class="card app-card app-form-card" data-tabs>
+      <div class="app-form-card-header">
+        <h2 class="app-card-title mb-1">Country configuration</h2>
+        <p class="small text-body-secondary mb-0">Settings, record rules and the districts and programs records are registered against.</p>
+      </div>
+      <div class="app-tabs-header">
+        <ul class="nav app-tabs" role="tablist">
+          <li class="nav-item" role="presentation"><button class="nav-link active" id="tab-details" data-bs-toggle="tab" data-bs-target="#pane-details" type="button" role="tab" aria-controls="pane-details" aria-selected="true"><i class="bi bi-globe2 me-1" aria-hidden="true"></i>Details</button></li>
+          <li class="nav-item" role="presentation"><button class="nav-link" id="tab-configuration" data-bs-toggle="tab" data-bs-target="#pane-configuration" type="button" role="tab" aria-controls="pane-configuration" aria-selected="false"><i class="bi bi-sliders me-1" aria-hidden="true"></i>Configuration</button></li>
+          <li class="nav-item" role="presentation"><button class="nav-link" id="tab-districts" data-bs-toggle="tab" data-bs-target="#pane-districts" type="button" role="tab" aria-controls="pane-districts" aria-selected="false"><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>Districts <span class="app-tab-count">{{ districts|length }}</span></button></li>
+          <li class="nav-item" role="presentation"><button class="nav-link" id="tab-programs" data-bs-toggle="tab" data-bs-target="#pane-programs" type="button" role="tab" aria-controls="pane-programs" aria-selected="false"><i class="bi bi-briefcase me-1" aria-hidden="true"></i>Programs <span class="app-tab-count">{{ programs|length }}</span></button></li>
+        </ul>
+      </div>
+      <div class="tab-content">
+        <div class="tab-pane fade show active" id="pane-details" role="tabpanel" aria-labelledby="tab-details" tabindex="0">
+          <dl class="app-kv">
+            <div><dt>Name</dt><dd>{{ country.name }}</dd></div>
+            <div><dt>Code</dt><dd>{{ country.code }}<div class="small text-body-secondary">Fixed: it is part of every reference already issued.</div></dd></div>
+            <div><dt>Timezone</dt><dd>{{ country.timezone }}</dd></div>
+            <div><dt>Currency</dt><dd>{{ country.currency }}</dd></div>
+            <div><dt>Status</dt><dd>{% if country.is_active %}<span class="badge rounded-pill text-bg-success">Active</span>{% else %}<span class="badge rounded-pill text-bg-secondary">Inactive</span>{% endif %}</dd></div>
+            <div><dt>Records</dt><dd><a href="{% url 'record_list' %}?country={{ country.code }}">{{ country.record_count }} record{{ country.record_count|pluralize }}</a></dd></div>
+          </dl>
+        </div>
+        <div class="tab-pane fade" id="pane-configuration" role="tabpanel" aria-labelledby="tab-configuration" tabindex="0">
+          <div class="app-pane-toolbar">
+            <p class="small text-body-secondary mb-0">
+              {% if config %}Version {{ version }} · last changed {{ config.updated_at|date:"j M Y, H:i" }}. Records in {{ country.name }} follow these rules.
+              {% else %}No configuration saved yet: {{ country.name }} runs on the defaults below.{% endif %}
+            </p>
+            <a class="btn btn-outline-secondary btn-sm px-3 app-btn-light flex-shrink-0" href="{% url 'country_edit' country.pk %}"><i class="bi bi-pencil me-1" aria-hidden="true"></i>{% if config %}Edit configuration{% else %}Set up configuration{% endif %}</a>
+          </div>
+          <dl class="app-kv">
+            <div><dt>Workflow</dt><dd>{{ workflow.label }}<div class="small text-body-secondary">{{ workflow.description }}</div></dd></div>
+            <div><dt>Statuses</dt><dd class="d-flex flex-wrap gap-1">{% for status in statuses %}<span class="badge rounded-pill text-bg-{{ status|status_badge }}">{{ status|status_label }}</span>{% endfor %}</dd></div>
+            <div><dt>Reference prefix</dt><dd>{{ reference_prefix }}{% if not config.reference_prefix %} <span class="small text-body-secondary">(the country code)</span>{% endif %}</dd></div>
+            <div><dt>Reference digits</dt><dd>{{ reference_digits }}</dd></div>
+            <div><dt>Example reference</dt><dd><code>{{ country.reference_example }}</code></dd></div>
+            <div><dt>Extra record fields</dt><dd>{% for field in extra %}{{ field.label }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-body-secondary">None</span>{% endfor %}</dd></div>
+            <div><dt>Required fields</dt><dd>{% if required_fields %}{{ required_fields|join:", " }}{% else %}<span class="text-body-secondary">None</span>{% endif %}</dd></div>
+            <div><dt>Rules version</dt><dd>{% if config %}v{{ version }}{% else %}<span class="text-body-secondary">Defaults (not saved)</span>{% endif %}</dd></div>
+          </dl>
+        </div>
+        <div class="tab-pane fade" id="pane-districts" role="tabpanel" aria-labelledby="tab-districts" tabindex="0">
+          <div class="app-pane-toolbar">
+            <p class="small text-body-secondary mb-0">Where beneficiaries are registered. Codes are fixed once saved.</p>
+            <button type="button" class="btn btn-primary btn-sm px-3 fw-semibold flex-shrink-0" data-bs-toggle="modal" data-bs-target="#add-district"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add district</button>
+          </div>
+          <div class="table-responsive">
+          <table class="app-table mb-0">
+            <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col" class="text-end">Records</th><th scope="col" class="text-end app-col-actions">Actions</th></tr></thead>
             <tbody>
             {% for d in districts %}
-              <tr><td class="app-cell-primary">{{ d.name }}</td><td>{{ d.code }}</td><td class="text-end">{{ d.record_count }}</td></tr>
+              <tr><td class="app-cell-primary">{{ d.name }}</td><td>{{ d.code }}</td><td class="text-end">{{ d.record_count }}</td><td class="text-end"><a class="app-icon-btn" href="{% url 'record_list' %}?country={{ country.code }}&amp;district={{ d.code }}" aria-label="View records in {{ d.name }}" data-bs-toggle="tooltip" data-bs-title="View records in {{ d.name }}"><i class="bi bi-eye" aria-hidden="true"></i></a></td></tr>
             {% empty %}
-              <tr><td class="app-empty" colspan="3">No districts yet. <a href="{% url 'country_edit' country.pk %}">Add some</a>.</td></tr>
+              <tr><td class="app-empty" colspan="4">No districts yet. <button type="button" class="btn btn-link p-0 align-baseline" data-bs-toggle="modal" data-bs-target="#add-district">Add the first one</button>.</td></tr>
             {% endfor %}
             </tbody>
           </table>
+          </div>
         </div>
-      </div>
-      <div class="col-lg-6">
-        <h2 class="app-card-title mb-2">Programs</h2>
-        <div class="app-table-wrap">
-          <table class="app-table">
-            <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col" class="text-end">Records</th></tr></thead>
+        <div class="tab-pane fade" id="pane-programs" role="tabpanel" aria-labelledby="tab-programs" tabindex="0">
+          <div class="app-pane-toolbar">
+            <p class="small text-body-secondary mb-0">What beneficiaries are enrolled in. New programs start active.</p>
+            <button type="button" class="btn btn-primary btn-sm px-3 fw-semibold flex-shrink-0" data-bs-toggle="modal" data-bs-target="#add-program"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add program</button>
+          </div>
+          <div class="table-responsive">
+          <table class="app-table mb-0">
+            <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col" class="text-end">Records</th><th scope="col" class="text-end app-col-actions">Actions</th></tr></thead>
             <tbody>
             {% for p in programs %}
-              <tr><td class="app-cell-primary">{{ p.name }}{% if not p.is_active %} <span class="badge rounded-pill text-bg-secondary fw-normal">Inactive</span>{% endif %}</td><td>{{ p.code }}</td><td class="text-end">{{ p.record_count }}</td></tr>
+              <tr><td class="app-cell-primary">{{ p.name }}{% if not p.is_active %} <span class="badge rounded-pill text-bg-secondary fw-normal">Inactive</span>{% endif %}</td><td>{{ p.code }}</td><td class="text-end">{{ p.record_count }}</td><td class="text-end"><a class="app-icon-btn" href="{% url 'record_list' %}?country={{ country.code }}&amp;program={{ p.code }}" aria-label="View records in {{ p.name }}" data-bs-toggle="tooltip" data-bs-title="View records in {{ p.name }}"><i class="bi bi-eye" aria-hidden="true"></i></a></td></tr>
             {% empty %}
-              <tr><td class="app-empty" colspan="3">No programs yet. <a href="{% url 'country_edit' country.pk %}">Add some</a>.</td></tr>
+              <tr><td class="app-empty" colspan="4">No programs yet. <button type="button" class="btn btn-link p-0 align-baseline" data-bs-toggle="modal" data-bs-target="#add-program">Add the first one</button>.</td></tr>
             {% endfor %}
             </tbody>
           </table>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   </div>
 
   <div class="col-xl-4 d-flex flex-column gap-3">
-    <div class="card app-card"><div class="card-body p-4">
-      <h2 class="app-card-title mb-3">Shortcuts</h2>
-      <div class="d-grid gap-2">
+    <section class="card app-card app-form-card">
+      <div class="app-form-card-header"><h2 class="app-card-title mb-0">Shortcuts</h2></div>
+      <div class="d-grid gap-2 p-4">
         <a class="btn btn-outline-secondary app-btn-light text-start" href="{% url 'record_list' %}?country={{ country.code }}"><i class="bi bi-folder2-open me-2" aria-hidden="true"></i>{{ country.name }} records</a>
         {% if country.is_active %}<a class="btn btn-outline-secondary app-btn-light text-start" href="{% url 'record_create' %}?country={{ country.pk }}"><i class="bi bi-plus-square me-2" aria-hidden="true"></i>New record in {{ country.name }}</a>{% endif %}
       </div>
-    </div></div>
+    </section>
 
     <div class="card app-card{% if country.is_active %} border border-danger-subtle{% endif %}"><div class="card-body p-4">
       {% if country.is_active %}
@@ -107,4 +134,26 @@
     </div></div>
   </div>
 </div>
+{% include "core/_reference_add_modal.html" with form=district_form kind="districts" noun="district" title="Add district" open=open_form %}
+{% include "core/_reference_add_modal.html" with form=program_form kind="programs" noun="program" title="Add program" open=open_form %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // A form that came back with errors reopens its tab and its dialog.
+  (function () {
+    var open = document.querySelector("[data-reference-modal][data-open]");
+    if (!open) return;
+    var tab = document.querySelector('[data-bs-target="#pane-' + open.dataset.kind + '"]');
+    if (tab) bootstrap.Tab.getOrCreateInstance(tab).show();
+    bootstrap.Modal.getOrCreateInstance(open).show();
+  })();
+  // Focus the first field when a dialog opens.
+  document.querySelectorAll("[data-reference-modal]").forEach(function (modal) {
+    modal.addEventListener("shown.bs.modal", function () {
+      var field = modal.querySelector(".is-invalid input") || modal.querySelector("input[type=text]");
+      if (field) field.focus();
+    });
+  });
+</script>
 {% endblock %}
