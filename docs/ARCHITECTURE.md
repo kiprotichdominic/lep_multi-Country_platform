@@ -247,6 +247,7 @@ erDiagram
         varchar status
         date registration_date
         jsonb extra_data
+        int rules_version "config version at creation"
         bigint created_by_id FK
         timestamptz created_at
         timestamptz updated_at
@@ -273,13 +274,14 @@ erDiagram
 | district / program | `UNIQUE(country_id, code)`, `UNIQUE(id, country_id)` | Codes are unique per country. The second constraint is the target of the composite foreign key. |
 | user | `CHECK ((role = 'LEP_ADMIN' AND country_id IS NULL) OR (role <> 'LEP_ADMIN' AND country_id IS NOT NULL))` | The role/country rule is enforced in the database |
 | operational_record | `UNIQUE(country_id, beneficiary_reference)` | No duplicate beneficiaries within a country |
-| operational_record | Composite FK `(district_id, country_id)` → district, and `(program_id, country_id)` → program (Postgres only, created by a migration) | A district or programme from another country can never be stored |
-| operational_record | `CHECK (registration_date <= created_at::date)` (or validated in the service) | No future-dated registrations |
-| All tenant FKs to country | `on_delete=PROTECT` | A country that still has data cannot be deleted |
+| operational_record | Composite FK `(district_id, country_id)` → district, and `(program_id, country_id)` → program. `DEFERRABLE INITIALLY DEFERRED`. Postgres only, added by `records/migrations/0002`. | A district or programme from another country can never be stored, even by code that bypasses `save()`. On SQLite, `save()` enforces the same rule. |
+| operational_record | `CHECK (beneficiary_reference <> '')`, `CHECK (status <> '')` | Required values can never be blank |
+| operational_record | No future registration dates: **validated in the service, not the database** | "Today" depends on the country's timezone. Early morning in a UTC+3 country is still yesterday in UTC, so a UTC-based database check would reject valid same-day registrations. |
+| All foreign keys from records and reference data | `on_delete=PROTECT` (country, district, programme, creator) | Nothing a record points at can be deleted. Users are deactivated instead, so authorship is never lost. |
 
 ### 6.3 Indexes
 
-Every common query filters by country first, so composite indexes put `country_id` first.
+Every common query filters by country first, so composite indexes put `country_id` first. The automatic single-column index on `operational_record.country_id` is **turned off** (`db_index=False`), because every query it could serve is served by one of the composite indexes below. It would only slow down inserts.
 
 | Index | Serves |
 |---|---|
@@ -289,6 +291,7 @@ Every common query filters by country first, so composite indexes put `country_i
 | `operational_record (country_id, district_id)` | District breakdown and filter |
 | `operational_record UNIQUE (country_id, beneficiary_reference)` | Also serves lookup and search by reference |
 | `operational_record UNIQUE (public_id)` | Lookups through the API |
+| `operational_record (district_id)`, `(program_id)` | Django's automatic foreign-key indexes. They're kept for the delete-protection checks, which look up a single district or programme. |
 | `user (country_id, role)` | Users list scoped by country |
 
 Dashboards use one `GROUP BY` aggregate query per breakdown, never a count per row in Python. At larger volumes, the consolidated dashboard can read from a materialized view or a cached summary table refreshed periodically.
