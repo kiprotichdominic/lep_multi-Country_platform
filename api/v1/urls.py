@@ -15,6 +15,7 @@ app_name = "v1"
 router = SimpleRouter()
 router.register("countries", views.CountryViewSet, basename="country")
 router.register("records", views.RecordViewSet, basename="record")
+router.register("users", views.UserViewSet, basename="user")
 
 urlpatterns = [
     # Authentication (JWT). Refresh tokens rotate; used ones are blacklisted.
