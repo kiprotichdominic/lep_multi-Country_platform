@@ -3,6 +3,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
+from countries.tenancy import TenantScopedQuerySet
+
 
 class Role(models.TextChoices):
     LEP_ADMIN = "LEP_ADMIN", "LEP Administrator"
@@ -13,7 +15,7 @@ class Role(models.TextChoices):
 COUNTRY_ROLES = (Role.COUNTRY_ADMIN, Role.COUNTRY_OFFICER)
 
 
-class LEPUserManager(UserManager):
+class LEPUserManager(UserManager.from_queryset(TenantScopedQuerySet)):
     def create_superuser(self, username, email=None, password=None, **extra_fields):
         # Superusers operate the whole platform, so they are LEP Admins with no
         # country. Without this, `createsuperuser` would violate the

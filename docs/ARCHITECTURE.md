@@ -110,7 +110,7 @@ flowchart TD
 | View / ViewSet | HTTP concerns: parse the request, call a service, pick the status code | Contain business rules or build unscoped querysets |
 | Serializer / Form | Shape and type validation | Decide which country a record belongs to |
 | Service | Business rules, configuration-driven validation, workflow, transactions | Know about HTTP |
-| QuerySet / Manager | Country scoping (`for_user`), aggregations | Be bypassed by `.objects.all()` in views (a test checks this) |
+| QuerySet / Manager | Country scoping (`for_user`), aggregations | Be bypassed by `.objects.all()` in views or the API. From stage 8, a test will scan the views for this. |
 | Model / DB | Integrity: foreign keys, unique constraints, check constraints | — |
 
 The request lifecycle and the access-decision diagrams are in [PRD §7.1–7.4](PRD.md#7-data-flow-and-access-design).
@@ -127,11 +127,24 @@ The request lifecycle and the access-decision diagrams are in [PRD §7.1–7.4](
 
 ### 5.2 How isolation is enforced (defence in depth)
 
-1. **Query layer.** `OperationalRecord.objects.for_user(user)` returns every row for an LEP Admin and `filter(country=user.country)` for anyone else. The same holds for District, Program and User. Every viewset gets its queryset from `CountryScopedMixin.get_queryset()`.
+1. **Query layer** (`countries/tenancy.py`). Every model holding country data uses `TenantScopedQuerySet`: `Country`, `CountryConfiguration`, `District`, `Program`, `OperationalRecord` and `User`. `Model.objects.for_user(user)` is the only scoping logic in the codebase:
+   - **LEP Admin:** all rows.
+   - **Country Admin or Officer:** rows of their own country only.
+   - **Anyone else:** **nothing**. This covers anonymous or inactive users, a country role without a country, and an unknown role. A gap in the rules therefore never turns into access to every country.
+
+   Further rules:
+   - **Access depends on `role`, never on `is_superuser`.** Superuser is a Django admin capability.
+   - **Scoping can't be undone by later filters.** It can be chained before or after other filters, and a filter applied afterwards (such as a client's `?country=ESS`) can only narrow the result.
+   - **Shared helpers.** `can_access_country()` and `for_country()` support permission checks and LEP drill-downs.
+   - **Every viewset** will get its queryset from `CountryScopedMixin.get_queryset()`, from stage 8.
+   - **The Django admin is an LEP-only console** (`core/admin_site.py`). Its site admits only active LEP Admins, so a Country Admin or Officer is refused **even if `is_staff` or `is_superuser` is ticked on their account by mistake**. Country users work through the API and web UI instead.
+   - **The admin is scoped anyway.** As a backstop, every admin list, inline and foreign-key dropdown also goes through `for_user()` (`countries/admin_scoping.py`), so relaxing the gate later couldn't leak data. A test fails if any admin for a model holding country data isn't scoped.
 2. **Write path.** `RecordService.create()` sets `country` from `user.country` for country roles. A `country` value in the request body is ignored for them and required from LEP Admins.
 3. **Relational integrity.** The service checks that the district and programme belong to the record's country. In Postgres, a composite foreign key on `(district_id, country_id)` → `District(id, country_id)` is created by a migration, so the database rejects a mismatch even if the code is wrong.
 4. **No existence leaks.** Object lookups go through the scoped queryset, so an object in another country returns 404, not 403.
-5. **Tests.** A dedicated isolation test suite runs every endpoint as users from each country.
+5. **Tests.**
+   - `countries/tests/test_tenancy.py` runs every scoped model against every kind of user. The suite was **mutation-checked**: removing the country filter fails 34 tests, and failing open instead of closed fails 17.
+   - From stage 8, the API tests repeat the same matrix for every endpoint.
 6. **Optional: Postgres Row-Level Security.** Each request sets `SET app.country_id = …`, and a policy `USING (country_id = current_setting('app.country_id')::bigint)` enforces it. LEP Admins use a bypass role. This is documented and built only if time allows.
 
 ### 5.3 Country customisation
@@ -321,7 +334,7 @@ Dashboards use one `GROUP BY` aggregate query per breakdown, never a count per r
 | Concern | Design |
 |---|---|
 | Authentication | Browser: Django sessions, CSRF protection, `HttpOnly` cookies. API: JWT with a 15-minute access token and a 1-day refresh token that rotates and is blacklisted after use. |
-| Authorization | Role permission classes (`IsLEPAdmin`, `IsCountryAdminOrAbove`, …) plus country scoping at the queryset level (§5.2) |
+| Authorization | Role permission classes (`IsLEPAdmin`, `IsCountryAdminOrAbove`, …) plus country scoping at the queryset level (§5.2). The Django admin only admits active LEP Admins, whatever the staff flags say. |
 | Rate limiting | DRF throttles stored in Redis: `anon` 20/min, `user` 120/min, scoped `auth` 5/min and `record_create` 30/min. Over the limit returns 429 with `Retry-After`. |
 | Brute force | The token endpoint and HTML login are limited by the `auth` scope |
 | Input validation | Serializer and form type checks, then service rules from configuration, then database constraints |
