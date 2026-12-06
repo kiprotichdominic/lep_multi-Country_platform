@@ -184,6 +184,9 @@ class District(CountryReferenceData):
         constraints = [
             models.UniqueConstraint(fields=["country", "code"], name="district_unique_code"),
             models.UniqueConstraint(fields=["country", "name"], name="district_unique_name"),
+            # Target of the composite FK (district_id, country_id) on records, which
+            # makes "a record's district belongs to the record's country" a DB rule.
+            models.UniqueConstraint(fields=["id", "country"], name="district_id_country_key"),
         ]
 
 
@@ -196,4 +199,6 @@ class Program(CountryReferenceData):
         constraints = [
             models.UniqueConstraint(fields=["country", "code"], name="program_unique_code"),
             models.UniqueConstraint(fields=["country", "name"], name="program_unique_name"),
+            # Target of the composite FK (program_id, country_id) on records.
+            models.UniqueConstraint(fields=["id", "country"], name="program_id_country_key"),
         ]

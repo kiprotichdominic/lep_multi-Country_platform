@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     # Project apps
     "countries",
     "accounts",
+    "records",
     "core",
 ]
 
