@@ -1,0 +1,403 @@
+# System Architecture and Design: LEP Multi-Country Platform
+
+| | |
+|---|---|
+| **Status** | Design. This document will be updated as the implementation is built. |
+| **Audience** | Engineers and technical reviewers |
+| **Related** | [PRD.md](PRD.md) (requirements and data-flow diagrams) · [API.md](API.md) · [WIREFRAMES.md](WIREFRAMES.md) · [PLAN.md](PLAN.md) · TECHNICAL_DECISIONS.md (to come) |
+| **AI assistance** | First draft written with AI assistance (Claude), working from the author's requirements and design decisions. The author owns and maintains the content. |
+
+## 1. Purpose and scope
+
+This document describes how the LEP platform is built:
+
+- the tech stack
+- the components and their responsibilities
+- the multi-tenancy model
+- the database schema
+- the security design
+- how the platform is deployed and scaled
+
+It covers the prototype that is being built. It also describes the target deployment model that the prototype is designed to grow into.
+
+## 2. Architectural summary
+
+- **A modular monolith.** One Django codebase is split into apps that each own one area of the domain. Business logic lives in a services layer that both the HTML views and the REST API call.
+- **Multi-tenancy with a shared database and shared schema.** Every tenant-owned row has a foreign key to `Country`. Data is scoped by country in **one place**: `TenantScopedQuerySet.for_user(user)`.
+- **Country differences come from configuration.** Each country's rules live in a JSON configuration that is validated against a schema. A small **workflow registry** lets a country supply code when configuration isn't enough.
+- **A versioned REST API** (`/api/v1/`) serves both the central dashboard and the countries. It is the boundary that lets a country move into its own deployment later without changing its contract.
+- **A deployment that can become a cell model.** The prototype runs as one central deployment. A country with data-residency requirements can run the same image as its own "cell", which the central platform reads through the API.
+
+## 3. Tech stack
+
+| Layer | Choice | Notes |
+|---|---|---|
+| Language / runtime | Python 3.12 | Django 5.2 supports 3.10–3.13 |
+| Web framework | Django 5.2 (LTS) | Same as the starter |
+| API | Django REST Framework 3.15 | Viewsets, permissions, throttling, pagination |
+| API auth | djangorestframework-simplejwt 5.x | Access and refresh tokens, rotation, blacklist |
+| Filtering | django-filter 24.x | Declarative filters per list endpoint |
+| API docs | drf-spectacular 0.28 | OpenAPI 3 schema and Swagger UI |
+| Database | PostgreSQL 16 (SQLite as a local fallback) | Selected with `DATABASE_URL` through dj-database-url, driver psycopg 3 |
+| Cache / rate-limit store | Redis 7 through Django's built-in `RedisCache` | LocMem cache in dev and tests |
+| UI | Django templates and Bootstrap 5.3.3 (CDN) | Same as the starter. No JS build step. |
+| App server | Gunicorn, with WhiteNoise for static files | Production image |
+| Testing | pytest, pytest-django, factory_boy, coverage | |
+| Packaging / local env | Docker and docker-compose | Services: `web`, `db`, `redis` |
+
+**Third-party integrations:** none in the prototype. The platform sends nothing to outside services. Planned integrations are listed in §12.
+
+## 4. System context and components
+
+```mermaid
+flowchart LR
+    subgraph Users
+        HQ["LEP HQ staff"]
+        CS["Country staff<br/>Westeros · Essos · Ulthos"]
+        EXT["API clients /<br/>country systems"]
+    end
+
+    subgraph Platform["LEP Platform (Django)"]
+        WEB["Web UI<br/>templates + Bootstrap"]
+        API["REST API /api/v1<br/>DRF"]
+        ADM["Django admin<br/>configuration"]
+        SVC["Services layer"]
+        WEB --> SVC
+        API --> SVC
+        ADM --> SVC
+    end
+
+    HQ --> WEB
+    CS --> WEB
+    EXT --> API
+    HQ --> ADM
+
+    SVC --> PG[("PostgreSQL")]
+    API --> RD[("Redis<br/>throttle counters")]
+```
+
+### 4.1 Django apps and responsibilities
+
+| App | Owns | Depends on |
+|---|---|---|
+| `core` | Base layout, health check, HTML dashboard and record views | `dashboards`, `records` |
+| `accounts` | Custom `User`, `Role` enum, role and access helpers | `countries` |
+| `countries` | `Country`, `CountryConfiguration`, `District`, `Program`, configuration schema validation | — |
+| `records` | `OperationalRecord`, `TenantScopedQuerySet`, `RecordService`, workflow registry | `countries`, `accounts` |
+| `dashboards` | Aggregation services (consolidated and per-country) | `records`, `countries` |
+| `api` (`api/v1/`) | Serializers, viewsets, permissions, throttles, exception handler, URL routing | all of the above |
+
+```mermaid
+flowchart TD
+    api --> dashboards
+    api --> records
+    api --> accounts
+    api --> countries
+    core --> dashboards
+    core --> records
+    dashboards --> records
+    records --> accounts
+    records --> countries
+    accounts --> countries
+```
+
+**Dependency rule:** dependencies point downwards only. Domain apps never import from `api` or `core`. Adding API version `v2` therefore leaves the domain logic untouched.
+
+### 4.2 Layering inside a request
+
+| Layer | Responsibility | Must not |
+|---|---|---|
+| View / ViewSet | HTTP concerns: parse the request, call a service, pick the status code | Contain business rules or build unscoped querysets |
+| Serializer / Form | Shape and type validation | Decide which country a record belongs to |
+| Service | Business rules, configuration-driven validation, workflow, transactions | Know about HTTP |
+| QuerySet / Manager | Country scoping (`for_user`), aggregations | Be bypassed by `.objects.all()` in views (a test checks this) |
+| Model / DB | Integrity: foreign keys, unique constraints, check constraints | — |
+
+The request lifecycle and the access-decision diagrams are in [PRD §7.1–7.4](PRD.md#7-data-flow-and-access-design).
+
+## 5. Multi-tenancy design
+
+### 5.1 Model chosen: a shared schema with a country foreign key
+
+| Option | Isolation | Central aggregation | Ops cost | New-country cost | Verdict |
+|---|---|---|---|---|---|
+| **Shared schema + `country_id`** | Application-enforced, with optional Postgres RLS | One `GROUP BY` | Lowest: one database, one set of migrations | Insert rows | ✅ Chosen for the prototype |
+| Schema per country (django-tenants) | Strong (separate search_path) | Cross-schema `UNION` | Migrations run N times | Create a schema and migrate it | Rejected: makes aggregation harder for little gain at this scale |
+| Database per country | Strongest; data can live in-country | Federated over the API | Highest | A new deployment | Kept as the **cell** option for countries with residency rules (§10) |
+
+### 5.2 How isolation is enforced (defence in depth)
+
+1. **Query layer.** `OperationalRecord.objects.for_user(user)` returns every row for an LEP Admin and `filter(country=user.country)` for anyone else. The same holds for District, Program and User. Every viewset gets its queryset from `CountryScopedMixin.get_queryset()`.
+2. **Write path.** `RecordService.create()` sets `country` from `user.country` for country roles. A `country` value in the request body is ignored for them and required from LEP Admins.
+3. **Relational integrity.** The service checks that the district and programme belong to the record's country. In Postgres, a composite foreign key on `(district_id, country_id)` → `District(id, country_id)` is created by a migration, so the database rejects a mismatch even if the code is wrong.
+4. **No existence leaks.** Object lookups go through the scoped queryset, so an object in another country returns 404, not 403.
+5. **Tests.** A dedicated isolation test suite runs every endpoint as users from each country.
+6. **Optional: Postgres Row-Level Security.** Each request sets `SET app.country_id = …`, and a policy `USING (country_id = current_setting('app.country_id')::bigint)` enforces it. LEP Admins use a bypass role. This is documented and built only if time allows.
+
+### 5.3 Country customisation
+
+Customisation has three tiers. Each tier is used only when the one before it is not enough.
+
+| Tier | Mechanism | Example |
+|---|---|---|
+| 1. Reference data | Rows in `District` and `Program` | Essos runs "Livelihoods" and Westeros doesn't |
+| 2. Configuration | `CountryConfiguration.settings` (JSON, validated against a schema) | Reference format, statuses, transitions, required extra fields |
+| 3. Code hook | A workflow class registered for the country code | A country that needs an external verification call before `enrolled` |
+
+Example configuration for Ulthos, which adds a review step and requires an extra field:
+
+```json
+{
+  "reference_pattern": "^ULT-\\d{6}$",
+  "statuses": ["registered", "pending_review", "verified", "enrolled", "exited", "rejected"],
+  "initial_status": "registered",
+  "transitions": {
+    "registered":     ["pending_review", "rejected"],
+    "pending_review": ["verified", "rejected"],
+    "verified":       ["enrolled", "rejected"],
+    "enrolled":       ["exited"]
+  },
+  "extra_fields": {
+    "household_size": {"type": "integer", "required": true, "min": 1}
+  }
+}
+```
+
+Workflow registry:
+
+```mermaid
+flowchart LR
+    S["RecordService"] --> R{"workflow_registry.get(country.code)"}
+    R -- "registered override" --> C["e.g. UlthosWorkflow<br/>(subclass of ConfigWorkflow)"]
+    R -- "none" --> D["ConfigWorkflow<br/>(driven purely by configuration)"]
+    C --> H["Hooks: validate_create, can_transition,<br/>on_transition"]
+    D --> H
+```
+
+The registry supports a substantially different workflow for one country without branching shared code on country names. The override lives in one module that is registered under that country's code.
+
+## 6. Database design
+
+### 6.1 ER diagram
+
+```mermaid
+erDiagram
+    COUNTRY ||--|| COUNTRY_CONFIGURATION : "configured by"
+    COUNTRY ||--o{ DISTRICT : has
+    COUNTRY ||--o{ PROGRAM : runs
+    COUNTRY |o--o{ USER : "assigned to (country roles)"
+    COUNTRY ||--o{ OPERATIONAL_RECORD : owns
+    DISTRICT ||--o{ OPERATIONAL_RECORD : "located in"
+    PROGRAM ||--o{ OPERATIONAL_RECORD : "enrolled in"
+    USER ||--o{ OPERATIONAL_RECORD : creates
+    USER ||--o{ AUDIT_LOG : performs
+    OPERATIONAL_RECORD ||--o{ AUDIT_LOG : "changes recorded in"
+
+    COUNTRY {
+        bigint id PK
+        varchar code UK "WES, ESS, ULT"
+        varchar name UK
+        boolean is_active
+        varchar timezone
+        char currency "ISO 4217"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    COUNTRY_CONFIGURATION {
+        bigint id PK
+        bigint country_id FK "unique"
+        jsonb settings
+        int version
+        timestamptz updated_at
+    }
+    DISTRICT {
+        bigint id PK
+        bigint country_id FK
+        varchar code
+        varchar name
+    }
+    PROGRAM {
+        bigint id PK
+        bigint country_id FK
+        varchar code
+        varchar name
+        boolean is_active
+    }
+    USER {
+        bigint id PK
+        varchar username UK
+        varchar email
+        varchar role
+        bigint country_id FK "nullable"
+        boolean is_active
+    }
+    OPERATIONAL_RECORD {
+        bigint id PK
+        uuid public_id UK
+        bigint country_id FK
+        varchar beneficiary_reference
+        bigint district_id FK
+        bigint program_id FK
+        varchar status
+        date registration_date
+        jsonb extra_data
+        bigint created_by_id FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    AUDIT_LOG {
+        bigint id PK
+        bigint actor_id FK
+        bigint country_id FK
+        varchar action
+        uuid record_public_id
+        jsonb changes
+        timestamptz created_at
+    }
+```
+
+`AUDIT_LOG` is a P2 item. It will be built if time allows; otherwise it stays documented.
+
+### 6.2 Constraints
+
+| Table | Constraint | Purpose |
+|---|---|---|
+| country | `UNIQUE(code)`, `UNIQUE(name)` | Stable identifiers |
+| country_configuration | `UNIQUE(country_id)` | Exactly one configuration per country |
+| district / program | `UNIQUE(country_id, code)`, `UNIQUE(id, country_id)` | Codes are unique per country. The second constraint is the target of the composite foreign key. |
+| user | `CHECK ((role = 'LEP_ADMIN' AND country_id IS NULL) OR (role <> 'LEP_ADMIN' AND country_id IS NOT NULL))` | The role/country rule is enforced in the database |
+| operational_record | `UNIQUE(country_id, beneficiary_reference)` | No duplicate beneficiaries within a country |
+| operational_record | Composite FK `(district_id, country_id)` → district, and `(program_id, country_id)` → program (Postgres only, created by a migration) | A district or programme from another country can never be stored |
+| operational_record | `CHECK (registration_date <= created_at::date)` (or validated in the service) | No future-dated registrations |
+| All tenant FKs to country | `on_delete=PROTECT` | A country that still has data cannot be deleted |
+
+### 6.3 Indexes
+
+Every common query filters by country first, so composite indexes put `country_id` first.
+
+| Index | Serves |
+|---|---|
+| `operational_record (country_id, status)` | Status breakdowns and the status filter |
+| `operational_record (country_id, registration_date DESC)` | Date filters, "last 30 days", default ordering |
+| `operational_record (country_id, program_id)` | Programme breakdown and filter |
+| `operational_record (country_id, district_id)` | District breakdown and filter |
+| `operational_record UNIQUE (country_id, beneficiary_reference)` | Also serves lookup and search by reference |
+| `operational_record UNIQUE (public_id)` | Lookups through the API |
+| `user (country_id, role)` | Users list scoped by country |
+
+Dashboards use one `GROUP BY` aggregate query per breakdown, never a count per row in Python. At larger volumes, the consolidated dashboard can read from a materialized view or a cached summary table refreshed periodically.
+
+### 6.4 Design decisions
+
+- **Two record identifiers:** a `bigint` primary key for joins, and a UUID `public_id` in URLs so record IDs can't be enumerated or counted.
+- **`extra_data` is JSONB:** country-specific fields don't need schema migrations. They are validated against the country's configuration, and the core fields stay in typed columns so they can be indexed and filtered.
+- **Status is a `varchar`, not a database enum:** valid values differ by country, so the configuration and the service validate them.
+- **One role per user, set on `User`:** this keeps the check constraint simple. Supporting users in several countries later means adding a `CountryMembership(user, country, role)` table (§12).
+
+### 6.5 Migrations across environments
+
+- Migrations are versioned in Git and generated with `makemigrations`. Review checks for missing migrations with `makemigrations --check`.
+- **Expand/contract** for changes that would break running code:
+  1. add new nullable columns or tables
+  2. deploy code that writes to both old and new
+  3. backfill with a data migration or management command
+  4. switch reads over
+  5. drop the old columns in a later release
+- Migrations run as a separate release step (`python manage.py migrate`) before new app instances take traffic, never when the app starts.
+- In the cell model, every country instance runs the **same image and the same migrations**. The release pipeline promotes a build through dev → staging → each country in turn.
+- Postgres-only migrations (composite FKs, RLS) use `RunSQL` guarded by `connection.vendor == "postgresql"`, so the SQLite fallback keeps working.
+
+## 7. Security architecture
+
+| Concern | Design |
+|---|---|
+| Authentication | Browser: Django sessions, CSRF protection, `HttpOnly` cookies. API: JWT with a 15-minute access token and a 1-day refresh token that rotates and is blacklisted after use. |
+| Authorization | Role permission classes (`IsLEPAdmin`, `IsCountryAdminOrAbove`, …) plus country scoping at the queryset level (§5.2) |
+| Rate limiting | DRF throttles stored in Redis: `anon` 20/min, `user` 120/min, scoped `auth` 5/min and `record_create` 30/min. Over the limit returns 429 with `Retry-After`. |
+| Brute force | The token endpoint and HTML login are limited by the `auth` scope |
+| Input validation | Serializer and form type checks, then service rules from configuration, then database constraints |
+| Error handling | A custom DRF exception handler returns one error envelope. 500 responses are generic and the details only go to the logs. Custom 403, 404, 429 and 500 templates for HTML. |
+| Data exposure | Serializers list their fields explicitly (never `__all__`). No password hashes and no internal record IDs are returned. Emails are only shown to admins. |
+| Transport and headers (prod) | `SECURE_SSL_REDIRECT`, HSTS, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`, `X_FRAME_OPTIONS=DENY`, `SECURE_CONTENT_TYPE_NOSNIFF`, a strict `ALLOWED_HOSTS`, CORS limited to an allow-list |
+| Secrets | Environment variables only. In production `DEBUG` defaults to off and the app refuses to start with the development secret key. |
+| Service-to-service (cell model) | mTLS between the central platform and a cell, plus a service account JWT with a read-only `lep_service` scope |
+
+## 8. Configuration and environments
+
+Settings are split into `ve_platform/settings/{base,dev,test,prod}.py`, chosen with `DJANGO_SETTINGS_MODULE`.
+
+| Variable | Example | Purpose |
+|---|---|---|
+| `DJANGO_SETTINGS_MODULE` | `ve_platform.settings.dev` | Which environment's settings to load |
+| `DJANGO_SECRET_KEY` | — | Required in prod |
+| `DJANGO_DEBUG` | `False` | |
+| `DJANGO_ALLOWED_HOSTS` | `lep.example.org` | |
+| `DATABASE_URL` | `postgres://lep:lep@db:5432/lep` | Falls back to SQLite if unset |
+| `REDIS_URL` | `redis://redis:6379/0` | Throttling and cache. Falls back to LocMem if unset. |
+| `CORS_ALLOWED_ORIGINS` | `https://hq.lep.example.org` | |
+| `JWT_ACCESS_MINUTES` / `JWT_REFRESH_DAYS` | `15` / `1` | Token lifetimes |
+| `THROTTLE_ANON` / `THROTTLE_USER` | `20/min` / `120/min` | Rate limits, adjustable per environment |
+
+## 9. Observability (prototype level)
+
+- Structured logging to stdout, with a request ID and user ID on each line. Request bodies and tokens are never logged.
+- `GET /health/` reports liveness. A readiness check that also tests the database and Redis is planned.
+- Throttling and authentication failures are logged at `WARNING` so abuse can be spotted.
+
+## 10. Deployment architecture
+
+### 10.1 Prototype
+
+```mermaid
+flowchart LR
+    U["Users"] --> NG["Reverse proxy / TLS<br/>(nginx or cloud LB)"]
+    NG --> W1["web: gunicorn + Django"]
+    W1 --> DB[("PostgreSQL")]
+    W1 --> RS[("Redis")]
+    REL["Release step:<br/>migrate + collectstatic"] -.-> DB
+```
+
+Locally, `docker compose up` brings up `web`, `db` and `redis`, and `python manage.py seed_demo` loads the demo data.
+
+### 10.2 Target: a hybrid cell model
+
+```mermaid
+flowchart TB
+    subgraph Central["Central region"]
+        HQ["LEP HQ"] --> CP["Central platform<br/>(same image)"]
+        CP --> CDB[("Central DB<br/>countries without residency rules")]
+    end
+    subgraph UlthosCell["Ulthos cell (in-country)"]
+        UU["Ulthos staff"] --> UC["Country instance<br/>(same image, COUNTRY_CODE=ULT)"]
+        UC --> UDB[("Ulthos DB")]
+    end
+    CP -- "GET /api/v1/countries/{id}/dashboard/<br/>mTLS + service JWT<br/>aggregates only" --> UC
+```
+
+- **Default:** countries share the central deployment, which is cheapest to run.
+- **When regulation requires it:** a country runs as its own cell with its own database in its own jurisdiction. The central platform only pulls **aggregated statistics** through the API, so beneficiary-level data never leaves the country.
+- **One codebase and one image:** cells differ only by environment variables and data. Releases go through CI/CD to central first and then to each cell in turn, with health checks between them.
+- The central dashboard talks to a `CountryStatsSource` interface. A local implementation reads the database, and a remote implementation calls the API. Moving a country into a cell therefore doesn't change dashboard code.
+
+## 11. Scalability
+
+| Dimension | Approach |
+|---|---|
+| More countries | Add data through admin or a seed command. No code or schema change. |
+| More records | Composite indexes led by country. Later: partition `operational_record` by `country_id`, and use materialized views for dashboards. |
+| More traffic | The web tier is stateless (sessions in the DB or cache, throttle counters in Redis), so it scales horizontally behind a load balancer. |
+| Differing workflows | Configuration first, and the workflow registry for code-level overrides (§5.3) |
+| Regulatory isolation | The cell model (§10.2) |
+
+## 12. Risks and future work
+
+| Item | Notes |
+|---|---|
+| Missed scoping in new code | Mitigated by the shared mixin, isolation tests, and RLS (planned) |
+| Configuration grows too complex | Schema validation. Behaviour that is truly different goes into a registered workflow class rather than more configuration keys. |
+| Users who work in several countries | Introduce `CountryMembership` and change `for_user` to filter on the user's set of countries |
+| SSO / identity provider | Swap simplejwt for OIDC (for example Keycloak or Azure AD) when LEP has an IdP |
+| Error monitoring | Sentry or similar, with personal data scrubbed |
+| Audit trail UI and data export | After the P2 audit log exists |
+
+Answers to the assessment's reflection questions will go in TECHNICAL_DECISIONS.md.

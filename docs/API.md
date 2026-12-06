@@ -1,0 +1,520 @@
+# API Documentation: LEP Multi-Country Platform
+
+| | |
+|---|---|
+| **Status** | Design-first spec. It will be checked against the implementation and the generated OpenAPI schema. |
+| **Base URL** | `http://localhost:8000/api/v1/` |
+| **Format** | JSON (`Content-Type: application/json`). Dates are ISO 8601. Timestamps are UTC. |
+| **Interactive docs** | Swagger UI at `/api/v1/docs/` · OpenAPI schema at `/api/v1/schema/` |
+| **Related** | [ARCHITECTURE.md](ARCHITECTURE.md) · [PRD.md](PRD.md) |
+| **AI assistance** | First draft written with AI assistance (Claude), working from the author's requirements and design decisions. The author owns and maintains the content. |
+
+## 1. Conventions
+
+- **Versioning.** The version is in the URL (`/api/v1/`). Changes that break clients go into `/api/v2/`, and v1 stays available during a deprecation window.
+- **Identifiers.**
+  - Countries use a numeric `id`, as the brief specifies. They also have a stable `code` (`WES`, `ESS`, `ULT`).
+  - Records are addressed by a UUID `id` (the `public_id`), so they can't be enumerated.
+  - Districts and programmes are referenced by `code` inside their country, which is easier to read and can't point at another country's data.
+- **Trailing slashes** are required.
+- **Methods.** Only the methods listed for each endpoint are allowed. Any other method returns `405`.
+
+## 2. Authentication
+
+The API uses JWT bearer tokens. The browser UI uses Django session cookies, and the API also accepts them, so Swagger UI works after you log in.
+
+### 2.1 Get a token: `POST /api/v1/auth/token/`
+
+Rate limit: the `auth` scope, 5 requests per minute per IP.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/auth/token/ \
+  -H "Content-Type: application/json" \
+  -d '{"username": "essos_officer", "password": "<password>"}'
+```
+
+`200 OK`
+```json
+{
+  "access": "eyJhbGciOiJIUzI1NiIs...",
+  "refresh": "eyJhbGciOiJIUzI1NiIs..."
+}
+```
+
+`401 Unauthorized` (wrong credentials, with the same message whether the username or the password is wrong)
+```json
+{
+  "error": {
+    "code": "authentication_failed",
+    "message": "No active account found with the given credentials.",
+    "details": null
+  }
+}
+```
+
+### 2.2 Refresh: `POST /api/v1/auth/token/refresh/`
+
+```bash
+curl -X POST http://localhost:8000/api/v1/auth/token/refresh/ \
+  -H "Content-Type: application/json" \
+  -d '{"refresh": "<refresh token>"}'
+```
+
+`200 OK` returns a new `access` token and a new `refresh` token. The old refresh token is blacklisted (rotation).
+
+### 2.3 Using the token
+
+```bash
+export TOKEN="<access token>"
+curl http://localhost:8000/api/v1/countries/ -H "Authorization: Bearer $TOKEN"
+```
+
+| Token | Lifetime |
+|---|---|
+| Access | 15 minutes |
+| Refresh | 1 day, single use (rotated) |
+
+## 3. Authorization
+
+Each user has one role. Country roles are tied to one country.
+
+| Endpoint | LEP Admin | Country Admin | Country Officer |
+|---|---|---|---|
+| `GET /countries/` | all | own | own |
+| `GET /countries/{id}/` | any | own, else 404 | own, else 404 |
+| `GET /dashboard/` | ✅ | 403 | 403 |
+| `GET /countries/{id}/dashboard/` | any | own, else 404 | own, else 404 |
+| `GET /records/` | all | own country | own country |
+| `POST /records/` | any country (`country` required) | own (`country` ignored) | own (`country` ignored) |
+| `GET /records/{id}/` | any | own, else 404 | own, else 404 |
+| `PATCH /records/{id}/` | any | own, else 404 | own, else 404 |
+| `GET /users/` | all | own country | 403 |
+
+**Why 404 rather than 403 for another country's objects:** objects are looked up inside the caller's country-scoped queryset. To the caller, a record in another country is indistinguishable from one that doesn't exist, so the API doesn't reveal which beneficiaries are registered elsewhere. A **403** is only returned when the role itself can never use the endpoint.
+
+## 4. Response formats
+
+### 4.1 Paginated list
+
+Every list endpoint uses page-number pagination. Default `page_size=25`, maximum `100`. Larger values are capped at 100.
+
+```json
+{
+  "count": 85,
+  "next": "http://localhost:8000/api/v1/records/?page=2",
+  "previous": null,
+  "results": [ ... ]
+}
+```
+
+### 4.2 Error envelope
+
+Every error has the same shape:
+
+```json
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Invalid input.",
+    "details": {
+      "beneficiary_reference": ["Must match format ESS-000000."]
+    }
+  }
+}
+```
+
+| HTTP | `code` | When |
+|---|---|---|
+| 400 | `validation_error` | Invalid body or query parameter. `details` lists the errors per field. |
+| 400 | `invalid_transition` | A status change the country's workflow doesn't allow |
+| 401 | `not_authenticated` | No credentials |
+| 401 | `authentication_failed` / `token_not_valid` | Wrong credentials, or an expired or invalid token |
+| 403 | `permission_denied` | The role may not use this endpoint |
+| 404 | `not_found` | Doesn't exist, **or** belongs to another country |
+| 405 | `method_not_allowed` | Method not supported |
+| 429 | `throttled` | Rate limit exceeded. See `Retry-After`. |
+| 500 | `server_error` | Unexpected error. The message is generic and the details only go to the server logs. |
+
+No stack traces, SQL or internal IDs are ever returned, in any environment where `DEBUG=False`.
+
+## 5. Rate limiting
+
+Rate limits use DRF throttles backed by Redis, so all workers share the same counters.
+
+| Scope | Applies to | Limit | Keyed by |
+|---|---|---|---|
+| `anon` | Every unauthenticated request | 20 / min | Client IP |
+| `user` | Every authenticated request | 120 / min | User ID |
+| `auth` | `POST /auth/token/`, `/auth/token/refresh/`, HTML login | 5 / min | Client IP |
+| `record_create` | `POST /records/` | 30 / min | User ID |
+
+When a limit is exceeded:
+
+```
+HTTP/1.1 429 Too Many Requests
+Retry-After: 42
+```
+```json
+{
+  "error": {
+    "code": "throttled",
+    "message": "Request was throttled. Expected available in 42 seconds.",
+    "details": {"retry_after": 42}
+  }
+}
+```
+
+The limits can be changed per environment through environment variables. In production a gateway (for example nginx `limit_req` or a cloud WAF) adds an outer limit per IP, so bursts are absorbed before they reach Django.
+
+## 6. Endpoints
+
+### 6.1 `GET /api/v1/countries/`
+
+Lists the countries the caller can access.
+
+| Query param | Type | Description |
+|---|---|---|
+| `is_active` | bool | Filter by active flag |
+| `search` | string | Matches name or code |
+| `page`, `page_size` | int | Pagination |
+
+```bash
+curl http://localhost:8000/api/v1/countries/ -H "Authorization: Bearer $TOKEN"
+```
+
+`200 OK` (LEP Admin)
+```json
+{
+  "count": 3,
+  "next": null,
+  "previous": null,
+  "results": [
+    {"id": 1, "code": "WES", "name": "Westeros", "is_active": true},
+    {"id": 2, "code": "ESS", "name": "Essos",    "is_active": true},
+    {"id": 3, "code": "ULT", "name": "Ulthos",   "is_active": true}
+  ]
+}
+```
+
+An Essos user gets the same structure, but `results` contains only Essos.
+
+### 6.2 `GET /api/v1/countries/{id}/`
+
+Returns a country's details, including the parts of its configuration that clients need: the reference format, statuses, allowed transitions, extra fields, districts and programmes.
+
+```bash
+curl http://localhost:8000/api/v1/countries/2/ -H "Authorization: Bearer $TOKEN"
+```
+
+`200 OK`
+```json
+{
+  "id": 2,
+  "code": "ESS",
+  "name": "Essos",
+  "is_active": true,
+  "timezone": "Africa/Nairobi",
+  "currency": "ESD",
+  "configuration": {
+    "version": 1,
+    "reference_pattern": "^ESS-\\d{6}$",
+    "statuses": ["registered", "verified", "enrolled", "exited", "rejected"],
+    "initial_status": "registered",
+    "transitions": {
+      "registered": ["verified", "rejected"],
+      "verified":   ["enrolled", "rejected"],
+      "enrolled":   ["exited"]
+    },
+    "extra_fields": {}
+  },
+  "districts": [
+    {"code": "MEE", "name": "Meereen"},
+    {"code": "BRA", "name": "Braavos"},
+    {"code": "VOL", "name": "Volantis"}
+  ],
+  "programs": [
+    {"code": "CASH", "name": "Cash Transfers"},
+    {"code": "FEED", "name": "School Feeding"},
+    {"code": "LIVE", "name": "Livelihoods"}
+  ]
+}
+```
+
+A Westeros user requesting `/countries/2/` gets `404 not_found`.
+
+### 6.3 `GET /api/v1/dashboard/`
+
+Consolidated statistics across all countries. **LEP Admin only.**
+
+```bash
+curl http://localhost:8000/api/v1/dashboard/ -H "Authorization: Bearer $TOKEN"
+```
+
+`200 OK`
+```json
+{
+  "generated_at": "2026-12-06T07:42:10Z",
+  "totals": {
+    "countries": 3,
+    "beneficiaries": 300
+  },
+  "by_status": {
+    "registered": 75,
+    "pending_review": 0,
+    "verified": 95,
+    "enrolled": 115,
+    "exited": 15,
+    "rejected": 0
+  },
+  "countries": [
+    {
+      "id": 1, "code": "WES", "name": "Westeros",
+      "beneficiaries": 120,
+      "by_status": {"registered": 30, "verified": 40, "enrolled": 45, "exited": 5}
+    },
+    {
+      "id": 2, "code": "ESS", "name": "Essos",
+      "beneficiaries": 85,
+      "by_status": {"registered": 20, "verified": 25, "enrolled": 35, "exited": 5}
+    },
+    {
+      "id": 3, "code": "ULT", "name": "Ulthos",
+      "beneficiaries": 95,
+      "by_status": {"registered": 25, "verified": 30, "enrolled": 35, "exited": 5}
+    }
+  ]
+}
+```
+
+A country user gets `403 permission_denied`.
+
+### 6.4 `GET /api/v1/countries/{id}/dashboard/`
+
+Operational statistics for one country.
+
+| Query param | Type | Description |
+|---|---|---|
+| `registered_from`, `registered_to` | date | Optional window. Defaults to all time. |
+
+```bash
+curl http://localhost:8000/api/v1/countries/2/dashboard/ -H "Authorization: Bearer $TOKEN"
+```
+
+`200 OK`
+```json
+{
+  "generated_at": "2026-12-06T07:42:10Z",
+  "country": {"id": 2, "code": "ESS", "name": "Essos"},
+  "beneficiaries": 85,
+  "registered_last_30_days": 18,
+  "by_status":   {"registered": 20, "verified": 25, "enrolled": 35, "exited": 5},
+  "by_program":  [
+    {"code": "CASH", "name": "Cash Transfers", "count": 40},
+    {"code": "FEED", "name": "School Feeding", "count": 30},
+    {"code": "LIVE", "name": "Livelihoods",    "count": 15}
+  ],
+  "by_district": [
+    {"code": "MEE", "name": "Meereen",  "count": 35},
+    {"code": "BRA", "name": "Braavos",  "count": 30},
+    {"code": "VOL", "name": "Volantis", "count": 20}
+  ]
+}
+```
+
+This is also the endpoint the central platform would call on a country cell in the federated deployment (see [ARCHITECTURE §10.2](ARCHITECTURE.md#102-target-a-hybrid-cell-model)).
+
+### 6.5 `GET /api/v1/records/`
+
+Lists operational records. Country users only see their own country's records. Default ordering is newest registration first.
+
+| Query param | Type | Description |
+|---|---|---|
+| `status` | string | Exact match |
+| `program` | string | Programme code |
+| `district` | string | District code |
+| `registered_from`, `registered_to` | date | Inclusive date range |
+| `country` | string | Country code. **LEP Admin only**; ignored for country users. |
+| `search` | string | Prefix match on `beneficiary_reference` |
+| `ordering` | string | `registration_date`, `-registration_date`, `beneficiary_reference`, `status` |
+| `page`, `page_size` | int | Pagination (max 100) |
+
+```bash
+curl "http://localhost:8000/api/v1/records/?status=verified&program=FEED&page_size=2" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+`200 OK`
+```json
+{
+  "count": 12,
+  "next": "http://localhost:8000/api/v1/records/?page=2&page_size=2&program=FEED&status=verified",
+  "previous": null,
+  "results": [
+    {
+      "id": "7b0e4a52-3c1f-4c6e-9a43-0f2d1c6e8b11",
+      "beneficiary_reference": "ESS-000084",
+      "country": {"id": 2, "code": "ESS", "name": "Essos"},
+      "district": {"code": "BRA", "name": "Braavos"},
+      "program": {"code": "FEED", "name": "School Feeding"},
+      "status": "verified",
+      "registration_date": "2026-12-04",
+      "extra_data": {},
+      "created_by": "essos_officer",
+      "created_at": "2026-12-04T06:12:33Z",
+      "updated_at": "2026-12-05T08:01:10Z"
+    }
+  ]
+}
+```
+
+`400 validation_error` is returned for bad filter values, for example `registered_from=not-a-date`.
+
+### 6.6 `POST /api/v1/records/`
+
+Creates a record. Rate limit scope: `record_create`.
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `beneficiary_reference` | string | ✅ | Must match the country's `reference_pattern`, and be unique within the country |
+| `district` | string | ✅ | A district code in **the record's country** |
+| `program` | string | ✅ | An active programme code in the record's country |
+| `registration_date` | date | ✅ | Cannot be in the future |
+| `extra_data` | object | depends | Validated against the country's `extra_fields`. Unknown keys are rejected. |
+| `country` | string | LEP Admin only | Country code. **Ignored for country users**, whose own country is always used. |
+
+`status` cannot be set here. It always starts as the country's `initial_status`.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/records/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+        "beneficiary_reference": "ULT-000096",
+        "district": "NOR",
+        "program": "CASH",
+        "registration_date": "2026-12-06",
+        "extra_data": {"household_size": 5}
+      }'
+```
+
+`201 Created` (with a `Location: /api/v1/records/{id}/` header)
+```json
+{
+  "id": "c2f9d8a1-6b47-4e0b-8d0f-5a9e3b7c1d24",
+  "beneficiary_reference": "ULT-000096",
+  "country": {"id": 3, "code": "ULT", "name": "Ulthos"},
+  "district": {"code": "NOR", "name": "Northern Reach"},
+  "program": {"code": "CASH", "name": "Cash Transfers"},
+  "status": "registered",
+  "registration_date": "2026-12-06",
+  "extra_data": {"household_size": 5},
+  "created_by": "ulthos_officer",
+  "created_at": "2026-12-06T07:50:02Z",
+  "updated_at": "2026-12-06T07:50:02Z"
+}
+```
+
+`400 validation_error`
+```json
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Invalid input.",
+    "details": {
+      "beneficiary_reference": ["A record with this reference already exists in Ulthos."],
+      "district": ["Unknown district 'MEE' for Ulthos."],
+      "extra_data": {"household_size": ["This field is required."]}
+    }
+  }
+}
+```
+
+**Isolation example.** An Ulthos officer sends `"country": "WES"`. The field is ignored, and the record is created in Ulthos or rejected because the district doesn't exist there. It is never created in Westeros.
+
+### 6.7 `GET /api/v1/records/{id}/` and `PATCH /api/v1/records/{id}/`
+
+`GET` returns one record in the same shape as the list items. Another country's record returns `404`.
+
+`PATCH` only accepts `status`, and the change must be allowed by the country's workflow.
+
+```bash
+curl -X PATCH http://localhost:8000/api/v1/records/7b0e4a52-3c1f-4c6e-9a43-0f2d1c6e8b11/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "enrolled"}'
+```
+
+`200 OK` returns the updated record.
+
+`400 invalid_transition`
+```json
+{
+  "error": {
+    "code": "invalid_transition",
+    "message": "Transition verified → exited is not allowed in Essos.",
+    "details": {"from": "verified", "to": "exited", "allowed": ["enrolled", "rejected"]}
+  }
+}
+```
+
+Sending any field other than `status` returns `400 validation_error`.
+
+### 6.8 `GET /api/v1/users/`
+
+Lists users. LEP Admins see everyone, Country Admins see users in their own country, and Country Officers get `403`.
+
+| Query param | Type | Description |
+|---|---|---|
+| `role` | string | `LEP_ADMIN`, `COUNTRY_ADMIN`, `COUNTRY_OFFICER` |
+| `country` | string | Country code (LEP Admin only) |
+| `is_active` | bool | |
+| `search` | string | Username or name |
+| `page`, `page_size` | int | Pagination |
+
+```bash
+curl "http://localhost:8000/api/v1/users/?role=COUNTRY_OFFICER" -H "Authorization: Bearer $TOKEN"
+```
+
+`200 OK` (Essos Country Admin)
+```json
+{
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 5,
+      "username": "essos_officer",
+      "first_name": "Missandei",
+      "last_name": "",
+      "email": "essos_officer@example.org",
+      "role": "COUNTRY_OFFICER",
+      "country": {"id": 2, "code": "ESS", "name": "Essos"},
+      "is_active": true
+    }
+  ]
+}
+```
+
+Fields that are never returned: `password`, `is_superuser`, `user_permissions`, `last_login`.
+
+### 6.9 `GET /health/`
+
+Unauthenticated liveness check (from the starter): `200 {"status": "ok"}`.
+
+## 7. Security walkthrough (demo script)
+
+These steps use the seeded demo users and show authentication, authorization, isolation and rate limiting:
+
+| # | Action | Expected |
+|---|---|---|
+| 1 | `GET /records/` without a token | `401 not_authenticated` |
+| 2 | Log in as `essos_officer` and `GET /records/` | Only `ESS-*` records, `count` = 85 |
+| 3 | As `essos_officer`, `GET /records/{westeros-record-id}/` | `404 not_found` |
+| 4 | As `essos_officer`, `GET /dashboard/` | `403 permission_denied` |
+| 5 | As `essos_officer`, `POST /records/` with `"country": "WES"` | Created in **Essos**, or 400. Never in Westeros. |
+| 6 | As `essos_officer`, `GET /users/` | `403 permission_denied` |
+| 7 | As `lep_admin`, `GET /dashboard/` | Totals 120 / 85 / 95 = 300 |
+| 8 | Call `POST /auth/token/` with a wrong password 6 times within a minute | The 6th call returns `429 throttled` with `Retry-After` |
+
+Each step is also covered by an automated test in the API test suite.
