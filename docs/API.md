@@ -211,78 +211,85 @@ The limits can be changed per environment through environment variables. In prod
 
 ### 6.1 `GET /api/v1/countries/`
 
-Lists the countries the caller can access.
+Lists the countries the caller can access, sorted by name. **LEP Admins see every country, including inactive ones. Country users see only their own country.**
 
 | Query param | Type | Description |
 |---|---|---|
-| `is_active` | bool | Filter by active flag |
-| `search` | string | Matches name or code |
-| `page`, `page_size` | int | Pagination |
+| `is_active` | `true` / `false` | Filter by active flag. Any other value returns `400 validation_error`; it's never silently ignored. |
+| `search` | string | Name contains the term (case-insensitive), **or** code equals it (`ESS`) |
+| `page`, `page_size` | int | Pagination (default 25, max 100) |
 
 ```bash
-curl http://localhost:8000/api/v1/countries/ -H "Authorization: Bearer $TOKEN"
+curl "http://localhost:8000/api/v1/countries/?search=ess" -H "Authorization: Bearer $TOKEN"
 ```
 
-`200 OK` (LEP Admin)
+`200 OK` (LEP Admin, no filters)
 ```json
 {
   "count": 3,
   "next": null,
   "previous": null,
   "results": [
-    {"id": 1, "code": "WES", "name": "Westeros", "is_active": true},
     {"id": 2, "code": "ESS", "name": "Essos",    "is_active": true},
-    {"id": 3, "code": "ULT", "name": "Ulthos",   "is_active": true}
+    {"id": 3, "code": "ULT", "name": "Ulthos",   "is_active": true},
+    {"id": 1, "code": "WES", "name": "Westeros", "is_active": true}
   ]
 }
 ```
 
-An Essos user gets the same structure, but `results` contains only Essos.
+An Essos user gets the same structure, with only Essos in `results`. Filters are applied **after** country scoping, so they can only narrow the result. An Essos user searching for `WES` gets an empty list.
 
 ### 6.2 `GET /api/v1/countries/{id}/`
 
-Returns a country's details, including the parts of its configuration that clients need: the reference format, statuses, allowed transitions, extra fields, districts and programmes.
+Returns a country, plus **everything a client needs to create valid records there**: its workflow, reference format, statuses and allowed transitions, extra fields with their limits, districts and programmes.
 
 ```bash
-curl http://localhost:8000/api/v1/countries/2/ -H "Authorization: Bearer $TOKEN"
+curl http://localhost:8000/api/v1/countries/3/ -H "Authorization: Bearer $TOKEN"
 ```
 
-`200 OK`
+`200 OK` (Ulthos, from the demo data)
 ```json
 {
-  "id": 2,
-  "code": "ESS",
-  "name": "Essos",
+  "id": 3,
+  "code": "ULT",
+  "name": "Ulthos",
   "is_active": true,
-  "timezone": "Africa/Nairobi",
-  "currency": "ESD",
+  "timezone": "Asia/Jakarta",
+  "currency": "ULD",
   "configuration": {
-    "workflow": "standard",
+    "workflow": "with_review",
     "version": 1,
-    "reference_pattern": "^ESS-\\d{6}$",
-    "statuses": ["registered", "verified", "enrolled", "exited", "rejected"],
+    "reference_pattern": "^ULT-\\d{6}$",
+    "reference_example": "ULT-000001",
+    "statuses": ["registered", "pending_review", "verified", "enrolled", "exited", "rejected"],
     "initial_status": "registered",
     "transitions": {
-      "registered": ["verified", "rejected"],
-      "verified":   ["enrolled", "rejected"],
-      "enrolled":   ["exited"]
+      "registered":     ["pending_review", "rejected"],
+      "pending_review": ["verified", "rejected"],
+      "verified":       ["enrolled", "rejected"],
+      "enrolled":       ["exited"]
     },
-    "extra_fields": {}
+    "extra_fields": {
+      "household_size": {"type": "integer", "label": "Household size", "required": true, "min": 1, "max": 50},
+      "village":        {"type": "string",  "label": "Village", "required": false, "max_length": 100}
+    }
   },
   "districts": [
-    {"code": "MEE", "name": "Meereen"},
-    {"code": "BRA", "name": "Braavos"},
-    {"code": "VOL", "name": "Volantis"}
+    {"code": "EAS", "name": "Eastern Shore"},
+    {"code": "FOR", "name": "Great Forest"},
+    {"code": "NOR", "name": "Northern Reach"}
   ],
   "programs": [
-    {"code": "CASH", "name": "Cash Transfers"},
-    {"code": "FEED", "name": "School Feeding"},
-    {"code": "LIVE", "name": "Livelihoods"}
+    {"code": "CASH", "name": "Cash Transfers",  "is_active": true},
+    {"code": "HLTH", "name": "Health Outreach", "is_active": true}
   ]
 }
 ```
 
-A Westeros user requesting `/countries/2/` gets `404 not_found`.
+- **Defaults:** a country with no configuration returns the defaults: `standard` workflow, version 1, `<CODE>-000000` references and no extra fields.
+- **Inactive programmes** are listed with `"is_active": false`. They keep their records but accept no new ones.
+- **Another country's ID returns `404 not_found`**, identical to an ID that doesn't exist, so callers can't probe for other countries. A non-numeric ID (`/countries/ESS/`) is also 404.
+- **Read-only:** `POST`, `PUT`, `PATCH` and `DELETE` return `405`. Countries are managed in the admin console.
 
 ### 6.3 `GET /api/v1/dashboard/`
 

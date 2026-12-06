@@ -1,5 +1,6 @@
 from django.urls import path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+from rest_framework.routers import SimpleRouter
 from rest_framework_simplejwt.views import (
     TokenBlacklistView,
     TokenObtainPairView,
@@ -10,6 +11,10 @@ from . import views
 
 app_name = "v1"
 
+# SimpleRouter (not DefaultRouter): no browsable root view listing every endpoint.
+router = SimpleRouter()
+router.register("countries", views.CountryViewSet, basename="country")
+
 urlpatterns = [
     # Authentication (JWT). Refresh tokens rotate; used ones are blacklisted.
     path("auth/token/", TokenObtainPairView.as_view(), name="token_obtain"),
@@ -19,4 +24,5 @@ urlpatterns = [
     # OpenAPI schema and interactive docs.
     path("schema/", SpectacularAPIView.as_view(), name="schema"),
     path("docs/", SpectacularSwaggerView.as_view(url_name="api:v1:schema"), name="docs"),
+    *router.urls,
 ]
