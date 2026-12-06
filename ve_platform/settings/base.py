@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     # Third-party
+    "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "django_filters",
@@ -59,6 +60,7 @@ AUTH_USER_MODEL = "accounts.User"
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -170,6 +172,22 @@ REST_FRAMEWORK = {
     "DEFAULT_FILTER_BACKENDS": ["django_filters.rest_framework.DjangoFilterBackend"],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "api.exceptions.api_exception_handler",
+    # Rate limits (see api/throttling.py). Every request counts against anon/user;
+    # login and record creation have their own, stricter scopes.
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": os.environ.get("THROTTLE_ANON", "20/min"),
+        "user": os.environ.get("THROTTLE_USER", "120/min"),
+        "auth": os.environ.get("THROTTLE_AUTH", "5/min"),
+        "auth_username": os.environ.get("THROTTLE_AUTH_USERNAME", "10/hour"),
+        "record_create": os.environ.get("THROTTLE_RECORD_CREATE", "30/min"),
+    },
+    # Client IP = REMOTE_ADDR unless trusted proxies are declared. Never trust a
+    # client-supplied X-Forwarded-For: it would let anyone reset IP-based limits.
+    "NUM_PROXIES": int(os.environ.get("NUM_PROXIES", "0")),
 }
 
 SIMPLE_JWT = {
@@ -195,3 +213,9 @@ SPECTACULAR_SETTINGS = {
     # Only authenticated users can read the schema; dev.py opens it for convenience.
     "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAuthenticated"],
 }
+
+# --- CORS -----------------------------------------------------------------------------
+# Only browser apps served from these origins may call the API cross-origin.
+# Empty by default: same-origin use (Swagger, the web UI) needs no CORS at all.
+CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "")
+CORS_URLS_REGEX = r"^/api/.*$"

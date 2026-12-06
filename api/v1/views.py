@@ -6,9 +6,16 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
+from rest_framework_simplejwt.views import (
+    TokenBlacklistView,
+    TokenObtainPairView,
+    TokenRefreshView,
+)
 
 from accounts.models import User
+from api.throttling import LoginRateThrottle, LoginUsernameRateThrottle, RecordCreateRateThrottle
 from countries.models import Country
 from countries.tenancy import sees_all_countries
 from dashboards.services import consolidated_stats, country_stats
@@ -33,6 +40,23 @@ from .serializers import (
 )
 
 UUID_PATTERN = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+
+
+# --- Authentication (JWT) with login rate limits -------------------------------------
+
+
+class ThrottledTokenObtainView(TokenObtainPairView):
+    """Log in. Limited per client IP and per username (brute-force protection)."""
+
+    throttle_classes = [AnonRateThrottle, LoginRateThrottle, LoginUsernameRateThrottle]
+
+
+class ThrottledTokenRefreshView(TokenRefreshView):
+    throttle_classes = [AnonRateThrottle, LoginRateThrottle]
+
+
+class ThrottledTokenBlacklistView(TokenBlacklistView):
+    throttle_classes = [AnonRateThrottle, LoginRateThrottle]
 
 
 class MeView(APIView):
@@ -115,6 +139,12 @@ class RecordViewSet(
     # PUT and DELETE are deliberately absent: records are never replaced or deleted
     # through the API, and only the status changes after creation.
     http_method_names = ["get", "post", "patch", "head", "options"]
+
+    def get_throttles(self):
+        throttles = super().get_throttles()
+        if self.action == "create":
+            throttles.append(RecordCreateRateThrottle())
+        return throttles
 
     def refine_queryset(self, queryset):
         return queryset.select_related("country", "district", "program", "created_by").order_by(
