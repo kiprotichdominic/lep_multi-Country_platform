@@ -142,8 +142,8 @@ Commit messages are checked against [Conventional Commits](https://www.conventio
 - **For any range of commits:** `scripts/check-commit-messages.sh origin/main..HEAD`.
 
 1. `chore: add Postgres/docker-compose, DATABASE_URL, split settings`
-2. `feat(accounts): custom User with role and country constraint`
-3. `feat(countries): Country, Configuration, District, Program models and admin`
+2. `feat(accounts): custom User with roles and Country tenant model`. The User's country foreign key needs `Country`, and the custom user has to exist before any other migration, so the core `Country` model moved up into this stage.
+3. `feat(countries): CountryConfiguration, District and Program models and admin`
 4. `feat(records): OperationalRecord with constraints and indexes`
 5. `feat(tenancy): country-scoped querysets and access helpers` + tests
 6. `feat(records): config-driven validation and workflow registry` + tests
