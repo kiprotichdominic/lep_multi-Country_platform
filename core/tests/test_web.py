@@ -177,7 +177,7 @@ class TestCreateRecord:
         assert fresh.url.endswith(f"?country={first.pk}")
         assert remembered.url.endswith(f"?country={world['WES'].pk}")
 
-    def test_switching_country_keeps_reference_and_date(self, client, world):
+    def test_switching_country_keeps_date(self, client, world):
         api = login(client, LEPAdminFactory())
 
         response = api.get(
@@ -185,13 +185,12 @@ class TestCreateRecord:
             {
                 "country": world["WES"].pk,
                 "registration_date": "2026-01-02",
-                "beneficiary_reference": "X",
             },
         )
 
         form = response.context["form"]
         assert form["registration_date"].value() == "2026-01-02"
-        assert form["beneficiary_reference"].value() == "X"
+        assert "beneficiary_reference" not in form.fields
 
     def test_officer_has_no_country_picker(self, client, world):
         response = login(client, world["officer"]).get(reverse("record_create"))
@@ -201,16 +200,15 @@ class TestCreateRecord:
 
     def test_service_errors_appear_on_the_fields(self, client, world):
         future = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
+        before = OperationalRecord.objects.count()
 
         response = login(client, world["officer"]).post(
-            reverse("record_create"),
-            self.payload(registration_date=future, beneficiary_reference="BAD-1"),
+            reverse("record_create"), self.payload(registration_date=future)
         )
 
         form = response.context["form"]
         assert "cannot be in the future" in form.errors["registration_date"][0]
-        assert "reference format" in form.errors["beneficiary_reference"][0]
-        assert not OperationalRecord.objects.filter(beneficiary_reference="BAD-1").exists()
+        assert OperationalRecord.objects.count() == before
 
     def test_country_extra_fields_are_typed_inputs(self, client, world):
         CountryConfigurationFactory(
@@ -501,22 +499,61 @@ class TestPageHeader:
 
 
 class TestPlaceholders:
-    def test_reference_and_extra_fields_have_placeholders(self, client, world):
+    def test_extra_fields_have_placeholders(self, client, world):
         CountryConfigurationFactory(
             country=world["ESS"], extra_fields=["household_size", "village"]
         )
 
         form = login(client, world["officer"]).get(reverse("record_create")).context["form"]
 
-        assert (
-            form.fields["beneficiary_reference"].widget.attrs["placeholder"].startswith("e.g. ESS")
-        )
+        assert "beneficiary_reference" not in form.fields
         assert form.fields["extra__household_size"].widget.attrs["placeholder"] == "1–50"
         assert form.fields["extra__village"].widget.attrs["placeholder"] == "Enter village"
 
 
+def rows(prefix, new=(), existing=()):
+    """POST data for a district/program formset.
+
+    ``existing``: dicts with ``id`` (and name/is_active/DELETE) for saved rows;
+    ``new``: (code, name) pairs, or dicts for extra fields.
+    """
+    data = {
+        f"{prefix}-TOTAL_FORMS": str(len(existing) + len(new)),
+        f"{prefix}-INITIAL_FORMS": str(len(existing)),
+    }
+    entries = list(existing) + [
+        item if isinstance(item, dict) else {"code": item[0], "name": item[1]} for item in new
+    ]
+    for index, entry in enumerate(entries):
+        if prefix == "programs":
+            entry = {"is_active": "on", **entry}
+        for key, value in entry.items():
+            if value is False:
+                continue
+            data[f"{prefix}-{index}-{key}"] = value
+    return data
+
+
+def existing_rows(country, prefix, **changes):
+    """Unchanged formset rows for every saved district/program; ``changes`` by code."""
+    items = getattr(country, prefix).order_by("name")
+    out = []
+    for item in items:
+        row = {"id": str(item.pk), "name": item.name}
+        if prefix == "programs":
+            row["is_active"] = "on" if item.is_active else False
+        row.update(changes.get(item.code, {}))
+        out.append(row)
+    return out
+
+
 class TestCountries:
-    def payload(self, **overrides):
+    def payload(
+        self,
+        districts=(("SUN", "Sunspear"), ("WAT", "Water Gardens")),
+        programs=(("CASH", "Cash Transfers"),),
+        **overrides,
+    ):
         data = {
             "name": "Dorne",
             "code": "dor",
@@ -527,8 +564,8 @@ class TestCountries:
             "reference_digits": "5",
             "extra_fields": ["household_size", "village"],
             "required_fields": ["village"],
-            "districts": "SUN, Sunspear\nWAT, Water Gardens",
-            "programs": "CASH, Cash Transfers",
+            **rows("districts", districts),
+            **rows("programs", programs),
         }
         data.update(overrides)
         return data
@@ -549,14 +586,27 @@ class TestCountries:
         assert response.status_code == 403
         assert not Country.objects.filter(code="DOR").exists()
 
-    def test_list_shows_every_country_with_its_size(self, client, world):
+    def test_list_shows_every_country_and_links_to_its_detail_page(self, client, world):
         response = login(client, LEPAdminFactory()).get(reverse("country_list"))
 
-        rows = {row["country"].code: row["country"] for row in response.context["rows"]}
-        assert set(rows) == {"WES", "ESS"}
-        assert rows["WES"].record_count == 3
-        assert rows["ESS"].district_count == world["ESS"].districts.count()
-        assert rows["ESS"].program_count == world["ESS"].programs.count()
+        rows_ = {row["country"].code: row["country"] for row in response.context["rows"]}
+        assert set(rows_) == {"WES", "ESS"}
+        assert rows_["WES"].record_count == 3
+        assert rows_["ESS"].district_count == world["ESS"].districts.count()
+        assert reverse("country_detail", args=[world["ESS"].pk]) in page_text(response)
+
+    def test_add_page_starts_with_one_blank_row_each(self, client, world):
+        response = login(client, LEPAdminFactory()).get(reverse("country_create"))
+
+        assert len(response.context["districts"].forms) == 1
+        assert len(response.context["programs"].forms) == 1
+
+    def test_add_page_previews_the_reference_format(self, client, world):
+        response = login(client, LEPAdminFactory()).get(reverse("country_create"))
+        html = response.content.decode()
+
+        assert 'id="reference-preview"' in html
+        assert 'min="4"' in html and 'max="12"' in html
 
     def test_lep_admin_adds_a_country_with_rules_and_reference_data(self, client, world):
         response = login(client, LEPAdminFactory()).post(reverse("country_create"), self.payload())
@@ -592,33 +642,62 @@ class TestCountries:
         assert response.status_code == 302
         assert record.beneficiary_reference == "DOR-00001"
 
+    def test_blank_and_removed_rows_are_skipped(self, client, world):
+        login(client, LEPAdminFactory()).post(
+            reverse("country_create"),
+            self.payload(
+                districts=(
+                    ("SUN", "Sunspear"),
+                    ("", ""),
+                    {"code": "X", "name": "", "DELETE": "on"},
+                ),
+            ),
+        )
+
+        country = Country.objects.get(code="DOR")
+        assert list(country.districts.values_list("code", flat=True)) == ["SUN"]
+
     @pytest.mark.parametrize(
-        "overrides, field",
+        "overrides, form, field",
         [
-            ({"code": "WES"}, "code"),
-            ({"name": "Essos"}, "name"),
-            ({"code": "DO"}, "code"),
-            ({"currency": "dollars"}, "currency"),
-            ({"required_fields": ["national_id"]}, "required_fields"),
-            ({"reference_digits": "2"}, "reference_digits"),
-            ({"districts": "SUN Sunspear"}, "districts"),
-            ({"programs": "CASH, Cash\nCASH, Cash again"}, "programs"),
+            ({"code": "WES"}, "country_form", "code"),
+            ({"name": "Essos"}, "country_form", "name"),
+            ({"code": "DO"}, "country_form", "code"),
+            ({"currency": "dollars"}, "country_form", "currency"),
+            ({"required_fields": ["national_id"]}, "rules_form", "required_fields"),
+            ({"reference_digits": "2"}, "rules_form", "reference_digits"),
         ],
     )
-    def test_invalid_input_saves_nothing(self, client, world, overrides, field):
+    def test_invalid_details_save_nothing(self, client, world, overrides, form, field):
         response = login(client, LEPAdminFactory()).post(
             reverse("country_create"), self.payload(**overrides)
         )
 
         assert response.status_code == 200
-        forms = [response.context[k] for k in ("country_form", "rules_form", "reference_form")]
-        assert any(field in form.errors for form in forms)
-        assert not Country.objects.filter(name="Dorne").exists()
+        assert field in response.context[form].errors
+        assert Country.objects.count() == 2
+
+    @pytest.mark.parametrize(
+        "districts, field",
+        [
+            ((("S", "Sunspear"),), "code"),
+            ((("SUN", ""),), "name"),
+            ((("SUN", "Sunspear"), ("sun", "Other")), "code"),
+            ((("SUN", "Sunspear"), ("OTH", "sunspear")), "name"),
+        ],
+    )
+    def test_invalid_rows_save_nothing(self, client, world, districts, field):
+        response = login(client, LEPAdminFactory()).post(
+            reverse("country_create"), self.payload(districts=districts)
+        )
+
+        assert response.status_code == 200
+        assert any(field in errors for errors in response.context["districts"].errors)
         assert Country.objects.count() == 2
 
     def test_districts_and_programs_are_optional(self, client, world):
         response = login(client, LEPAdminFactory()).post(
-            reverse("country_create"), self.payload(districts="", programs=""), follow=True
+            reverse("country_create"), self.payload(districts=(), programs=()), follow=True
         )
 
         assert Country.objects.filter(code="DOR").exists()
@@ -631,3 +710,259 @@ class TestCountries:
         link = f'href="{reverse("country_list")}"'
         assert link in admin_nav
         assert link not in officer_nav
+
+
+class TestCountryDetail:
+    def test_shows_settings_rules_and_reference_data(self, client, world):
+        ess = world["ESS"]
+        CountryConfigurationFactory(country=ess, workflow="with_review", extra_fields=["village"])
+
+        response = login(client, LEPAdminFactory()).get(reverse("country_detail", args=[ess.pk]))
+        text = page_text(response)
+
+        assert response.status_code == 200
+        assert response.context["workflow"].key == "with_review"
+        assert "Village" in text and "MEE district" in text and "Cash Transfers" in text
+        assert response.context["country"].record_count == 2
+        assert reverse("country_edit", args=[ess.pk]) in text
+        assert response.context["back_url"] == reverse("country_list")
+
+    def test_country_users_cannot_open_it(self, client, world):
+        url = reverse("country_detail", args=[world["ESS"].pk])
+
+        assert login(client, world["officer"]).get(url).status_code == 403
+
+
+class TestEditCountry:
+    def edit_payload(
+        self, country, districts=None, programs=None, new_districts=(), new_programs=(), **overrides
+    ):
+        data = {
+            "name": country.name,
+            "timezone": country.timezone,
+            "currency": country.currency,
+            "workflow": "standard",
+            "reference_prefix": "",
+            "reference_digits": "6",
+            **rows("districts", new_districts, districts or existing_rows(country, "districts")),
+            **rows("programs", new_programs, programs or existing_rows(country, "programs")),
+        }
+        data.update(overrides)
+        return data
+
+    @pytest.mark.parametrize("name", ["country_edit", "country_set_active"])
+    def test_only_lep_admins_edit_countries(self, client, world, name):
+        url = reverse(name, args=[world["ESS"].pk])
+        country_admin = CountryAdminFactory(country=world["ESS"])
+
+        assert login(client, world["officer"]).post(url, {"active": "0"}).status_code == 403
+        assert login(client, country_admin).post(url, {"active": "0"}).status_code == 403
+        world["ESS"].refresh_from_db()
+        assert world["ESS"].is_active
+
+    def test_edit_form_starts_from_current_values(self, client, world):
+        ess = world["ESS"]
+        CountryConfigurationFactory(country=ess, workflow="with_review", extra_fields=["village"])
+
+        context = (
+            login(client, LEPAdminFactory()).get(reverse("country_edit", args=[ess.pk])).context
+        )
+
+        assert context["rules_form"]["workflow"].value() == "with_review"
+        assert context["rules_form"]["extra_fields"].value() == ["village"]
+        assert context["country_form"].fields["code"].disabled
+        assert len(context["districts"].forms) == ess.districts.count()
+        assert all(form.fields["code"].disabled for form in context["districts"].forms)
+
+    def test_lep_admin_edits_details_and_rules(self, client, world):
+        ess = world["ESS"]
+        CountryConfigurationFactory(country=ess)
+
+        response = login(client, LEPAdminFactory()).post(
+            reverse("country_edit", args=[ess.pk]),
+            self.edit_payload(
+                ess,
+                name="Essos East",
+                code="ZZZ",  # ignored: the code is fixed
+                currency="eur",
+                extra_fields=["village"],
+            ),
+        )
+
+        ess.refresh_from_db()
+        assert response.status_code == 302
+        assert response["Location"] == reverse("country_detail", args=[ess.pk])
+        assert (ess.name, ess.code, ess.currency) == ("Essos East", "ESS", "EUR")
+        assert ess.configuration.extra_fields == ["village"]
+        assert ess.configuration.version == 2
+
+    def test_rename_add_and_switch_off_reference_data(self, client, world):
+        ess = world["ESS"]
+
+        login(client, LEPAdminFactory()).post(
+            reverse("country_edit", args=[ess.pk]),
+            self.edit_payload(
+                ess,
+                districts=existing_rows(ess, "districts", MEE={"name": "Meereen", "code": "XXX"}),
+                programs=existing_rows(ess, "programs", CASH={"is_active": False}),
+                new_districts=[("PEN", "Pentos")],
+                new_programs=[("FOOD", "Food Aid")],
+            ),
+        )
+
+        assert ess.districts.get(code="MEE").name == "Meereen"  # code stays
+        assert ess.districts.filter(code="PEN").exists()
+        assert not ess.programs.get(code="CASH").is_active
+        assert ess.programs.get(code="FOOD").is_active
+
+    def test_unused_rows_can_be_removed(self, client, world):
+        ess = world["ESS"]
+        spare = DistrictFactory(country=ess, code="SPA", name="Spare")
+
+        login(client, LEPAdminFactory()).post(
+            reverse("country_edit", args=[ess.pk]),
+            self.edit_payload(ess, districts=existing_rows(ess, "districts", SPA={"DELETE": "on"})),
+        )
+
+        assert not ess.districts.filter(pk=spare.pk).exists()
+
+    def test_rows_used_by_records_cannot_be_removed(self, client, world):
+        ess = world["ESS"]
+        used = OperationalRecord.objects.filter(country=ess).first().district
+
+        response = login(client, LEPAdminFactory()).post(
+            reverse("country_edit", args=[ess.pk]),
+            self.edit_payload(
+                ess, districts=existing_rows(ess, "districts", **{used.code: {"DELETE": "on"}})
+            ),
+        )
+
+        assert response.status_code == 200
+        assert "cannot be removed" in response.context["districts"].non_form_errors()[0]
+        assert ess.districts.filter(pk=used.pk).exists()
+
+    def test_new_rows_cannot_reuse_existing_codes_or_names(self, client, world):
+        ess = world["ESS"]
+
+        response = login(client, LEPAdminFactory()).post(
+            reverse("country_edit", args=[ess.pk]),
+            self.edit_payload(ess, new_districts=[("MEE", "Another"), ("NEW", "mee district")]),
+        )
+
+        errors = response.context["districts"].errors
+        assert response.status_code == 200
+        assert any("code" in e for e in errors) and any("name" in e for e in errors)
+        assert ess.districts.filter(code="MEE").count() == 1
+
+    def test_creates_rules_for_a_country_without_any(self, client, world):
+        ess = world["ESS"]
+
+        login(client, LEPAdminFactory()).post(
+            reverse("country_edit", args=[ess.pk]),
+            self.edit_payload(ess, workflow="with_review"),
+        )
+
+        ess.refresh_from_db()
+        assert ess.configuration.workflow == "with_review"
+
+    def test_workflow_that_would_strand_records_is_refused(self, client, world):
+        ess = world["ESS"]
+        CountryConfigurationFactory(country=ess, workflow="with_review")
+        OperationalRecordFactory(country=ess, status="pending_review")
+
+        response = login(client, LEPAdminFactory()).post(
+            reverse("country_edit", args=[ess.pk]), self.edit_payload(ess, workflow="standard")
+        )
+
+        assert response.status_code == 200
+        assert "pending review" in response.context["rules_form"].errors["workflow"][0]
+        ess.configuration.refresh_from_db()
+        assert ess.configuration.workflow == "with_review"
+
+    def test_failed_save_keeps_the_saved_name_in_the_header(self, client, world):
+        ess = world["ESS"]
+
+        response = login(client, LEPAdminFactory()).post(
+            reverse("country_edit", args=[ess.pk]),
+            self.edit_payload(ess, name="Renamed", currency="nope"),
+        )
+
+        assert response.context["title"] == "Edit Essos"
+        ess.refresh_from_db()
+        assert ess.name == "Essos"
+
+    def test_deactivate_and_reactivate(self, client, world):
+        ess, admin = world["ESS"], login(client, LEPAdminFactory())
+        url = reverse("country_set_active", args=[ess.pk])
+
+        response = admin.post(url, {"active": "0"})
+        ess.refresh_from_db()
+        assert response["Location"] == reverse("country_detail", args=[ess.pk])
+        assert not ess.is_active
+        page = admin.get(reverse("record_create"), follow=True)
+        assert ess not in page.context["nav_countries"]
+        assert ess not in page.context["countries"]
+
+        admin.post(url, {"active": "1"})
+        ess.refresh_from_db()
+        assert ess.is_active
+
+    def test_deactivated_country_refuses_new_records(self, client, world):
+        ess = world["ESS"]
+        login(client, LEPAdminFactory()).post(
+            reverse("country_set_active", args=[ess.pk]), {"active": "0"}
+        )
+
+        response = login(client, world["officer"]).post(
+            reverse("record_create"),
+            {"district": "MEE", "program": "CASH", "registration_date": "2026-01-01"},
+        )
+
+        assert response.status_code == 200
+        assert OperationalRecord.objects.filter(country=ess).count() == 2
+
+    def test_set_active_needs_post(self, client, world):
+        response = login(client, LEPAdminFactory()).get(
+            reverse("country_set_active", args=[world["ESS"].pk])
+        )
+
+        assert response.status_code == 405
+
+
+class TestConfirmations:
+    """Dangerous actions carry a data-confirm message for the shared confirmation dialog."""
+
+    def test_deactivating_a_country_asks_first(self, client, world):
+        text = page_text(
+            login(client, LEPAdminFactory()).get(reverse("country_detail", args=[world["ESS"].pk]))
+        )
+
+        assert 'data-confirm-title="Deactivate Essos?"' in text
+        assert 'id="confirmModal"' in text
+
+    def test_rejecting_a_record_asks_first_but_ordinary_moves_do_not(self, client, world):
+        record = OperationalRecord.objects.filter(country=world["WES"]).first()
+
+        text = page_text(
+            login(client, LEPAdminFactory()).get(reverse("record_detail", args=[record.public_id]))
+        )
+
+        assert f'data-confirm-title="Reject {record.beneficiary_reference}?"' in text
+        assert f"Move {record.beneficiary_reference} to verified?" not in text
+
+    def test_edit_form_knows_the_saved_workflow_when_records_exist(self, client, world):
+        text = page_text(
+            login(client, LEPAdminFactory()).get(reverse("country_edit", args=[world["ESS"].pk]))
+        )
+
+        assert 'data-workflow="standard"' in text
+
+
+def test_timezone_choices_group_by_region_and_keep_a_saved_legacy_alias():
+    from core.forms import _timezone_choices
+
+    choices = dict(_timezone_choices("US/Pacific"))
+    assert ("Africa/Nairobi", "Nairobi") in choices["Africa"]
+    assert ("America/Argentina/Buenos_Aires", "Argentina / Buenos Aires") in choices["America"]
+    assert choices["Other"] == [("US/Pacific", "US/Pacific")]
+    assert "Other" not in dict(_timezone_choices("Africa/Nairobi"))

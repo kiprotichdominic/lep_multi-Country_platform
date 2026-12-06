@@ -18,14 +18,14 @@
         <th scope="col" class="text-end">Programs</th>
         <th scope="col" class="text-end">Records</th>
         <th scope="col">Status</th>
-        {% if can_edit %}<th scope="col"><span class="visually-hidden">Edit</span></th>{% endif %}
+        <th scope="col"><span class="visually-hidden">Edit</span></th>
       </tr>
     </thead>
     <tbody>
     {% for row in rows %}
       {% with c=row.country %}
       <tr>
-        <td class="app-cell-primary"><a href="{% url 'country_dashboard' c.pk %}">{{ c.name }}</a></td>
+        <td class="app-cell-primary"><a href="{% url 'country_detail' c.pk %}">{{ c.name }}</a></td>
         <td>{{ c.code }}</td>
         <td>{{ row.workflow }}</td>
         <td><code>{{ row.reference }}</code></td>
@@ -33,9 +33,7 @@
         <td class="text-end">{{ c.program_count }}</td>
         <td class="text-end">{{ c.record_count }}</td>
         <td>{% if c.is_active %}Active{% else %}<span class="text-danger">Inactive</span>{% endif %}</td>
-        {% if can_edit %}
-        <td class="text-end"><a href="{% url 'admin:countries_country_change' c.pk %}" target="_blank" rel="noopener">Edit<span class="visually-hidden">, {{ c.name }} (opens in a new tab)</span></a></td>
-        {% endif %}
+        <td class="text-end"><a href="{% url 'country_edit' c.pk %}">Edit<span class="visually-hidden">, {{ c.name }}</span></a></td>
       </tr>
       {% endwith %}
     {% empty %}
@@ -44,5 +42,5 @@
     </tbody>
   </table>
 </div>
-{% if can_edit %}<p class="text-body-secondary small mt-3">Districts, programs and rule changes are edited in the admin console.</p>{% endif %}
+<p class="text-body-secondary small mt-3">Inactive countries keep their records but accept no new ones.</p>
 {% endblock %}

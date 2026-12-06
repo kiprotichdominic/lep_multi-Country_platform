@@ -7,6 +7,7 @@
   <title>{% block title %}LEP Platform{% endblock %} | LEP Platform</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css" rel="stylesheet">
   <link href="{% static 'css/app.css' %}" rel="stylesheet">
 </head>
 <body class="h-100 bg-white">
@@ -133,7 +134,66 @@
   </div>
 </main>
 {% endif %}
+{% if request.user.is_authenticated %}
+{% comment %}
+Shared confirmation for dangerous actions. A submit button or form with data-confirm="message"
+(optional data-confirm-title, data-confirm-action) asks here first. Without JavaScript the
+action goes ahead, as the server still enforces every rule.
+{% endcomment %}
+<div class="modal fade" id="confirmModal" tabindex="-1" aria-labelledby="confirmModalTitle" aria-describedby="confirmModalBody" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content app-card">
+      <div class="modal-body p-4 d-flex gap-3">
+        <span class="app-confirm-icon flex-shrink-0" aria-hidden="true"><i class="bi bi-exclamation-triangle"></i></span>
+        <div>
+          <h2 class="h6 fw-semibold mb-1" id="confirmModalTitle">Are you sure?</h2>
+          <p class="small text-body-secondary mb-0" id="confirmModalBody"></p>
+        </div>
+      </div>
+      <div class="modal-footer border-0 pt-0 px-4 pb-4">
+        <button type="button" class="btn btn-outline-secondary app-btn-light" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirmModalAction">Confirm</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
+<script src="{% static 'js/forms.js' %}"></script>
+{% if request.user.is_authenticated %}
+<script>
+  (function () {
+    var element = document.getElementById("confirmModal");
+    var modal = bootstrap.Modal.getOrCreateInstance(element);
+    var action = document.getElementById("confirmModalAction");
+    var pending = null;
+    // Listens on document, so a page's own submit listener on the form runs first and
+    // can set (or clear) data-confirm from what was filled in.
+    document.addEventListener("submit", function (event) {
+      var form = event.target;
+      var source = event.submitter && event.submitter.dataset.confirm ? event.submitter : form;
+      var message = source.dataset.confirm;
+      if (!message || form.dataset.confirmed) return;
+      event.preventDefault();
+      pending = { form: form, submitter: event.submitter };
+      document.getElementById("confirmModalTitle").textContent = source.dataset.confirmTitle || "Are you sure?";
+      document.getElementById("confirmModalBody").textContent = message;
+      action.textContent = source.dataset.confirmAction || "Confirm";
+      modal.show();
+    });
+    element.addEventListener("shown.bs.modal", function () { action.focus(); });
+    element.addEventListener("hidden.bs.modal", function () { pending = null; });
+    action.addEventListener("click", function () {
+      if (!pending) return;
+      var form = pending.form, submitter = pending.submitter;
+      form.dataset.confirmed = "1";
+      modal.hide();
+      form.requestSubmit(submitter || undefined);
+    });
+  })();
+</script>
+{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

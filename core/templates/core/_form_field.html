@@ -1,7 +1,15 @@
-{# One labelled input in the record form grid. Pass `col` to override the default half width. #}
-<div class="{{ col|default:'col-md-6' }} mb-3">
-  <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>
-  {{ field }}
-  {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
-  {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+{% comment %}
+One Material-style outlined field in a form grid: the label sits inside the
+field and floats into the border on focus or when filled (static/js/forms.js).
+Pass `col` to override the default half width.
+{% endcomment %}
+{% with help_id=field.auto_id|add:"_helptext" error_id=field.auto_id|add:"_error" %}
+<div class="{{ col|default:'col-md-6' }} mb-4">
+  <div class="app-outlined{% if field.errors %} is-invalid{% endif %}{% if field.value is not None and field.value|stringformat:"s" != "" %} is-filled{% endif %}">
+    {{ field }}
+    <label class="app-outlined-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %}<span class="app-required" aria-hidden="true"> *</span>{% endif %}</label>
+  </div>
+  {% for error in field.errors %}<div class="app-helper is-error" id="{{ error_id }}">{{ error }}</div>{% endfor %}
+  {% if field.help_text %}<div class="app-helper" id="{{ help_id }}">{{ field.help_text }}</div>{% endif %}
 </div>
+{% endwith %}

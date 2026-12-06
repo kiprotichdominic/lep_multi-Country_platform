@@ -8,7 +8,6 @@
 {% if countries %}
 {# LEP Admins: the country picker lives in the grid below (form="country-form"); it reloads the page for that country. #}
 <form method="get" id="country-form">
-  <input type="hidden" name="beneficiary_reference">
   <input type="hidden" name="registration_date">
 </form>
 {% endif %}
@@ -17,27 +16,27 @@
   <form method="post" id="record-form" novalidate>
     {% csrf_token %}
     {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
-    {# Two columns from md. Admins: Country | Date, District | Program, Reference. Others: District | Program, Reference | Date. #}
+    {# Two columns from md. Admins: Country | Date, District | Program. Others: District | Program, Date. #}
     <div class="row gx-4">
     {% if countries %}
-      <div class="col-md-6 mb-3">
-        <label class="form-label" for="id_country">Country <span class="text-danger" aria-hidden="true">*</span></label>
+      <div class="col-md-6 mb-4">
         <div class="d-flex gap-2">
-          <select class="form-select" name="country" id="id_country" form="country-form" aria-describedby="country-help">
-            {% for c in countries %}<option value="{{ c.pk }}"{% if c.pk == country.pk %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
-          </select>
+          <div class="app-outlined is-filled flex-grow-1">
+            <select class="form-select" name="country" id="id_country" form="country-form" aria-describedby="country-help">
+              {% for c in countries %}<option value="{{ c.pk }}"{% if c.pk == country.pk %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+            </select>
+            <label class="app-outlined-label" for="id_country">Country<span class="app-required" aria-hidden="true"> *</span></label>
+          </div>
           <noscript><button class="btn btn-outline-secondary app-btn-light" type="submit" form="country-form">Switch</button></noscript>
         </div>
-        <div class="form-text" id="country-help">Changing the country reloads its districts, programs and fields.</div>
+        <div class="app-helper" id="country-help">Changing the country reloads its districts, programs and fields.</div>
       </div>
       {% include "core/_form_field.html" with field=form.registration_date %}
       {% include "core/_form_field.html" with field=form.district %}
       {% include "core/_form_field.html" with field=form.program %}
-      {% include "core/_form_field.html" with field=form.beneficiary_reference col="col-12" %}
     {% else %}
       {% include "core/_form_field.html" with field=form.district %}
       {% include "core/_form_field.html" with field=form.program %}
-      {% include "core/_form_field.html" with field=form.beneficiary_reference %}
       {% include "core/_form_field.html" with field=form.registration_date %}
     {% endif %}
     {% if form.extra_field_names %}
@@ -45,7 +44,7 @@
       {% for field in form %}{% if field.name in form.extra_field_names %}{% include "core/_form_field.html" %}{% endif %}{% endfor %}
     {% endif %}
     </div>
-    <div class="d-flex justify-content-end gap-2 border-top pt-3 mt-1">
+    <div class="d-flex justify-content-end gap-3 border-top pt-3 mt-1">
       <a class="btn btn-outline-secondary app-btn-light" href="{% url 'record_list' %}">Cancel</a>
       <button class="btn btn-primary px-4" type="submit">Save record</button>
     </div>
@@ -63,14 +62,12 @@
 {% block scripts %}
 {% if countries and form %}
 <script>
-  // Switch country without losing the reference and date already typed.
+  // Switch country without losing the date already picked.
   (function () {
     var picker = document.getElementById("country-form");
     var record = document.getElementById("record-form");
     document.getElementById("id_country").addEventListener("change", function () {
-      ["beneficiary_reference", "registration_date"].forEach(function (name) {
-        picker.elements[name].value = record.elements[name] ? record.elements[name].value : "";
-      });
+      picker.elements.registration_date.value = record.elements.registration_date.value;
       picker.submit();
     });
   })();

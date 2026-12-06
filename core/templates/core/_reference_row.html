@@ -1,0 +1,30 @@
+{# One row of core/_reference_rows.html. #}
+<tr data-row>
+  <td class="app-col-code">
+    {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+    {% if form.instance.pk %}<span class="app-cell-primary">{{ form.instance.code }}</span>
+    {% else %}{{ form.code }}{% endif %}
+    {% for error in form.code.errors %}<div class="text-danger small text-wrap">{{ error }}</div>{% endfor %}
+  </td>
+  <td>
+    {{ form.name }}
+    {% for error in form.name.errors %}<div class="text-danger small text-wrap">{{ error }}</div>{% endfor %}
+    {% for error in form.non_field_errors %}<div class="text-danger small text-wrap">{{ error }}</div>{% endfor %}
+  </td>
+  {% if form.is_active %}
+  <td class="text-center"><div class="form-check form-switch d-inline-block m-0">{{ form.is_active }}<label class="visually-hidden" for="{{ form.is_active.id_for_label }}">Active</label></div></td>
+  {% endif %}
+  <td class="text-end">
+    {% if form.instance.pk and form.instance.record_count %}
+      <span class="small text-body-secondary" title="Used by records, so it cannot be removed">{{ form.instance.record_count }} record{{ form.instance.record_count|pluralize }}</span>
+    {% elif form.instance.pk %}
+      <div class="form-check d-inline-flex align-items-center gap-1 m-0">
+        <input class="form-check-input" type="checkbox" name="{{ form.DELETE.html_name }}" id="{{ form.DELETE.id_for_label }}"{% if form.DELETE.value %} checked{% endif %}>
+        <label class="form-check-label small" for="{{ form.DELETE.id_for_label }}">Remove</label>
+      </div>
+    {% else %}
+      <input type="checkbox" name="{{ form.DELETE.html_name }}" hidden data-delete>
+      <button type="button" class="btn btn-sm btn-link text-body-secondary p-0" data-remove-row aria-label="Remove this row"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+    {% endif %}
+  </td>
+</tr>

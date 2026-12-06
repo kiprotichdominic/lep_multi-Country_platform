@@ -1,0 +1,110 @@
+{% extends "core/page.html" %}
+{% load core_extras %}
+{% block title %}{{ country.name }}{% endblock %}
+{% block page_title %}{{ country.name }}{% endblock %}
+{% block page_subtitle %}
+<p class="app-page-subtitle d-flex flex-wrap align-items-center gap-2">
+  {% if country.is_active %}<span class="badge rounded-pill text-bg-success">Active</span>{% else %}<span class="badge rounded-pill text-bg-secondary">Inactive</span>{% endif %}
+  <span>{{ country.code }}</span>
+  <span aria-hidden="true">·</span><span>{{ country.record_count }} record{{ country.record_count|pluralize }}</span>
+  <span aria-hidden="true">·</span><span>{{ districts|length }} district{{ districts|length|pluralize }}</span>
+  <span aria-hidden="true">·</span><span>{{ programs|length }} program{{ programs|length|pluralize }}</span>
+</p>
+{% endblock %}
+{% block page_actions %}
+<a class="btn btn-outline-secondary btn-sm px-3 py-2 app-btn-light" href="{% url 'country_dashboard' country.pk %}"><i class="bi bi-bar-chart me-1" aria-hidden="true"></i>Dashboard</a>
+<a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'country_edit' country.pk %}"><i class="bi bi-pencil me-1" aria-hidden="true"></i>Edit country</a>
+{% endblock %}
+{% block body %}
+{% if not country.is_active %}
+<div class="alert alert-secondary d-flex align-items-center gap-2"><i class="bi bi-pause-circle" aria-hidden="true"></i>{{ country.name }} is inactive: its records are kept, but no new ones can be registered.</div>
+{% endif %}
+
+<div class="row g-3">
+  <div class="col-xl-8 d-flex flex-column gap-3">
+    <div class="card app-card"><div class="card-body p-4">
+      <h2 class="app-card-title mb-3">Country</h2>
+      <dl class="row g-3 mb-0 app-fields">
+        <div class="col-sm-6 col-lg-3"><dt>Name</dt><dd>{{ country.name }}</dd></div>
+        <div class="col-sm-6 col-lg-3"><dt>Code</dt><dd>{{ country.code }}</dd></div>
+        <div class="col-sm-6 col-lg-3"><dt>Timezone</dt><dd>{{ country.timezone }}</dd></div>
+        <div class="col-sm-6 col-lg-3"><dt>Currency</dt><dd>{{ country.currency }}</dd></div>
+      </dl>
+    </div></div>
+
+    <div class="card app-card"><div class="card-body p-4">
+      <h2 class="app-card-title mb-3">Record rules{% if version %} <span class="text-body-secondary fw-normal text-lowercase">· v{{ version }}</span>{% endif %}</h2>
+      <dl class="row g-3 mb-0 app-fields">
+        <div class="col-sm-6"><dt>Workflow</dt><dd>{{ workflow.label }}</dd></div>
+        <div class="col-sm-6"><dt>Example reference</dt><dd><code>{{ country.reference_example }}</code></dd></div>
+        <div class="col-12"><dt>Statuses</dt>
+          <dd class="d-flex flex-wrap gap-1">{% for status in statuses %}<span class="badge rounded-pill text-bg-{{ status|status_badge }}">{{ status|status_label }}</span>{% endfor %}</dd></div>
+        <div class="col-12"><dt>Extra record fields</dt>
+          <dd>{% for field in extra %}{{ field.label }}{% if field.required %} <span class="text-body-secondary">(required)</span>{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-body-secondary">None</span>{% endfor %}</dd></div>
+      </dl>
+    </div></div>
+
+    <div class="row g-3">
+      <div class="col-lg-6">
+        <h2 class="app-card-title mb-2">Districts</h2>
+        <div class="app-table-wrap">
+          <table class="app-table">
+            <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col" class="text-end">Records</th></tr></thead>
+            <tbody>
+            {% for d in districts %}
+              <tr><td class="app-cell-primary">{{ d.name }}</td><td>{{ d.code }}</td><td class="text-end">{{ d.record_count }}</td></tr>
+            {% empty %}
+              <tr><td class="app-empty" colspan="3">No districts yet. <a href="{% url 'country_edit' country.pk %}">Add some</a>.</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="col-lg-6">
+        <h2 class="app-card-title mb-2">Programs</h2>
+        <div class="app-table-wrap">
+          <table class="app-table">
+            <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col" class="text-end">Records</th></tr></thead>
+            <tbody>
+            {% for p in programs %}
+              <tr><td class="app-cell-primary">{{ p.name }}{% if not p.is_active %} <span class="badge rounded-pill text-bg-secondary fw-normal">Inactive</span>{% endif %}</td><td>{{ p.code }}</td><td class="text-end">{{ p.record_count }}</td></tr>
+            {% empty %}
+              <tr><td class="app-empty" colspan="3">No programs yet. <a href="{% url 'country_edit' country.pk %}">Add some</a>.</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-4 d-flex flex-column gap-3">
+    <div class="card app-card"><div class="card-body p-4">
+      <h2 class="app-card-title mb-3">Shortcuts</h2>
+      <div class="d-grid gap-2">
+        <a class="btn btn-outline-secondary app-btn-light text-start" href="{% url 'record_list' %}?country={{ country.code }}"><i class="bi bi-folder2-open me-2" aria-hidden="true"></i>{{ country.name }} records</a>
+        {% if country.is_active %}<a class="btn btn-outline-secondary app-btn-light text-start" href="{% url 'record_create' %}?country={{ country.pk }}"><i class="bi bi-plus-square me-2" aria-hidden="true"></i>New record in {{ country.name }}</a>{% endif %}
+      </div>
+    </div></div>
+
+    <div class="card app-card{% if country.is_active %} border border-danger-subtle{% endif %}"><div class="card-body p-4">
+      {% if country.is_active %}
+      <h2 class="app-card-title mb-1">Deactivate country</h2>
+      <p class="small text-body-secondary">No new records can be registered and it leaves the sidebar and the new-record picker. Records, users and history are kept; you can reactivate it at any time.</p>
+      {% else %}
+      <h2 class="app-card-title mb-1">Reactivate country</h2>
+      <p class="small text-body-secondary">Records can be registered in {{ country.name }} again.</p>
+      {% endif %}
+      <form method="post" action="{% url 'country_set_active' country.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="active" value="{% if country.is_active %}0{% else %}1{% endif %}">
+        {% if country.is_active %}<button class="btn btn-outline-danger" type="submit"
+          data-confirm-title="Deactivate {{ country.name }}?"
+          data-confirm="No new records can be registered in {{ country.name }}, and it leaves the sidebar and the new-record picker. Its {{ country.record_count }} record{{ country.record_count|pluralize }}, users and history are kept, and you can reactivate it later."
+          data-confirm-action="Deactivate">Deactivate {{ country.name }}</button>
+        {% else %}<button class="btn btn-primary" type="submit">Reactivate {{ country.name }}</button>{% endif %}
+      </form>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

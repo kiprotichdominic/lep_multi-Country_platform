@@ -19,11 +19,12 @@ from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db import transaction
-from django.db.models import Count
+from django.db import IntegrityError, transaction
+from django.db.models import Count, ProtectedError
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views.decorators.http import require_POST
 
 from accounts.models import Role, User
 from api.throttling import login_wait_seconds
@@ -45,7 +46,13 @@ from records.services import (
     create_record,
 )
 
-from .forms import CountryForm, CountryReferenceDataForm, CountryRulesForm, RecordForm
+from .forms import (
+    CountryForm,
+    CountryRulesForm,
+    RecordForm,
+    district_formset,
+    program_formset,
+)
 
 PAGE_SIZE = 25
 
@@ -295,19 +302,16 @@ def record_create(request):
         default = next((c for c in countries if c.pk == last_used), countries[0])
         return redirect(f"{reverse('record_create')}?country={default.pk}")
 
-    # Keep what was typed in the shared fields when an admin switches country.
-    initial = {
-        name: request.GET[name]
-        for name in ("beneficiary_reference", "registration_date")
-        if request.GET.get(name)
-    }
+    # Keep the date already picked when an admin switches country.
+    initial = {}
+    if request.GET.get("registration_date"):
+        initial["registration_date"] = request.GET["registration_date"]
     form = RecordForm(country, request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         try:
             record = create_record(
                 user=user,
                 country=country if sees_all_countries(user) else None,
-                beneficiary_reference=form.cleaned_data["beneficiary_reference"],
                 district_code=form.cleaned_data["district"],
                 program_code=form.cleaned_data["program"],
                 registration_date=form.cleaned_data["registration_date"],
@@ -374,6 +378,7 @@ def record_detail(request, public_id):
         "forward": [s for s in allowed if s != "rejected"],
         "can_reject": "rejected" in allowed,
         "steps": steps,
+        "final_statuses": final,
         **_breadcrumbs(
             ("Records", reverse("record_list")),
             (record.country.name, f"{reverse('record_list')}?country={record.country.code}"),
@@ -416,58 +421,160 @@ def country_list(request):
                 "reference": country.reference_example(),
             }
         )
-    context = {
-        "rows": rows,
-        # Districts, programs and later edits live in the admin console (LEP staff only).
-        "can_edit": user.is_staff,
-    }
-    return render(request, "core/country_list.html", context)
+    return render(request, "core/country_list.html", {"rows": rows})
 
 
 @login_required
 def country_create(request):
-    """Add a country with its rules and, optionally, its first districts and programs.
+    """Add a country with its rules and, optionally, its first districts and programs."""
+    _require_lep_admin(request.user)
+    return _country_form_page(request, Country())
 
-    Everything is saved in one transaction, so a country never exists half set up.
-    """
-    user = request.user
-    _require_lep_admin(user)
-    data = request.POST if request.method == "POST" else None
-    country_form = CountryForm(data)
-    # The rules are validated against the new country's code (the reference prefix
-    # defaults to it), so they share its unsaved instance.
-    rules_form = CountryRulesForm(
-        data, instance=CountryConfiguration(country=country_form.instance)
+
+@login_required
+def country_detail(request, pk: int):
+    """One country's settings, rules, districts and programs, with its actions."""
+    _require_lep_admin(request.user)
+    country = get_object_or_404(
+        Country.objects.for_user(request.user)
+        .select_related("configuration")
+        .annotate(record_count=Count("records")),
+        pk=pk,
     )
-    reference_form = CountryReferenceDataForm(data)
-    forms_ = (country_form, rules_form, reference_form)
+    rules = country.get_rules()
+    config = getattr(country, "configuration", None)
+    workflow = WORKFLOWS[config.workflow if config else "standard"]
+    context = {
+        "country": country,
+        "workflow": workflow,
+        "statuses": rules.statuses,
+        "extra": [
+            {"label": spec.label or name, "required": spec.required}
+            for name, spec in rules.extra_fields.items()
+        ],
+        "version": config.version if config else None,
+        "districts": country.districts.annotate(record_count=Count("records")).order_by("name"),
+        "programs": country.programs.annotate(record_count=Count("records")).order_by(
+            "-is_active", "name"
+        ),
+        **_breadcrumbs(("Countries", reverse("country_list")), (country.name, None)),
+    }
+    return render(request, "core/country_detail.html", context)
+
+
+@login_required
+def country_edit(request, pk: int):
+    """Change a country's details and rules, and add districts or programs."""
+    _require_lep_admin(request.user)
+    country = get_object_or_404(
+        Country.objects.for_user(request.user).select_related("configuration"), pk=pk
+    )
+    return _country_form_page(request, country)
+
+
+@login_required
+@require_POST
+def country_set_active(request, pk: int):
+    """Deactivate (or reactivate) a country. Its data stays; new records are refused."""
+    _require_lep_admin(request.user)
+    country = get_object_or_404(Country.objects.for_user(request.user), pk=pk)
+    country.is_active = request.POST.get("active") == "1"
+    country.save(update_fields=["is_active", "updated_at"])
+    if country.is_active:
+        messages.success(request, f"{country.name} is active again.")
+    else:
+        messages.success(
+            request, f"{country.name} deactivated. Its records are kept; new ones are refused."
+        )
+    return redirect("country_detail", pk=country.pk)
+
+
+def _country_form_page(request, country: Country):
+    """Add or edit form. Everything is saved in one transaction, so a country is
+    never left half set up."""
+    is_new = country.pk is None
+    saved_name = country.name  # The form writes typed values onto the instance.
+    data = request.POST if request.method == "POST" else None
+    country_form = CountryForm(data, instance=country)
+    try:
+        config = country.configuration
+    except CountryConfiguration.DoesNotExist:
+        # The rules are validated against the country's code (the reference prefix
+        # defaults to it), so a new configuration shares the form's country instance.
+        config = CountryConfiguration(country=country_form.instance)
+    rules_form = CountryRulesForm(data, instance=config)
+    districts = _reference_rows(district_formset, District, country, data, "districts")
+    programs = _reference_rows(program_formset, Program, country, data, "programs")
+    forms_ = (country_form, rules_form, districts, programs)
     # A list, not a generator: every form is validated so all errors show at once.
     if data is not None and all([form.is_valid() for form in forms_]):
-        districts = reference_form.cleaned_data["districts"]
-        programs = reference_form.cleaned_data["programs"]
-        with transaction.atomic():
-            country = country_form.save()
-            rules_form.instance.country = country
-            rules_form.save()
-            District.objects.bulk_create(
-                District(country=country, code=code, name=name) for code, name in districts
+        try:
+            with transaction.atomic():
+                country = country_form.save()
+                rules_form.instance.country = country
+                rules_form.save()
+                for formset in (districts, programs):
+                    _save_reference_rows(formset, country)
+        except (IntegrityError, ProtectedError):
+            # Rare: two rows swapping names, or a record added to a row being removed.
+            messages.error(
+                request, "Districts or programs changed meanwhile; check and save again."
             )
-            Program.objects.bulk_create(
-                Program(country=country, code=code, name=name) for code, name in programs
-            )
-        message = f"{country.name} added."
-        if not (districts and programs):
-            message += " Add its districts and programs before registering records."
-        messages.success(request, message)
-        return redirect("country_dashboard", pk=country.pk)
+            return redirect(request.get_full_path())
+        if is_new:
+            message = f"{country.name} added."
+            if not (districts.kept_count and programs.kept_count):
+                message += " Add its districts and programs before registering records."
+            messages.success(request, message)
+            return redirect("country_dashboard", pk=country.pk)
+        messages.success(request, f"{country.name} saved.")
+        return redirect("country_detail", pk=country.pk)
+
+    if is_new:
+        title, crumbs = (
+            "Add country",
+            [("Countries", reverse("country_list")), ("Add country", None)],
+        )
+    else:
+        title = f"Edit {saved_name}"
+        crumbs = [
+            ("Countries", reverse("country_list")),
+            (saved_name, reverse("country_detail", args=[country.pk])),
+            ("Edit", None),
+        ]
     context = {
+        "is_new": is_new,
+        "title": title,
         "country_form": country_form,
         "rules_form": rules_form,
-        "reference_form": reference_form,
-        "can_edit": user.is_staff,
-        **_breadcrumbs(("Countries", reverse("country_list")), ("Add country", None)),
+        "districts": districts,
+        "programs": programs,
+        "has_records": not is_new and country.records.exists(),
+        **_breadcrumbs(*crumbs),
     }
     return render(request, "core/country_form.html", context)
+
+
+def _reference_rows(factory, model, country: Country, data, prefix: str):
+    """A formset of the country's districts or programs, each with its record count."""
+    rows = (
+        model.objects.filter(country=country).annotate(record_count=Count("records"))
+        if country.pk
+        else model.objects.none()
+    )
+    formset = factory(data, queryset=rows.order_by("name"), prefix=prefix)
+    if data is None and not rows:
+        formset.extra = 1  # Start with one blank row (also the no-JavaScript fallback).
+    return formset
+
+
+def _save_reference_rows(formset, country: Country) -> None:
+    rows = formset.save(commit=False)
+    for row in formset.deleted_objects:
+        row.delete()
+    for row in rows:
+        row.country = country
+        row.save()
 
 
 # --- Users ---------------------------------------------------------------------------
