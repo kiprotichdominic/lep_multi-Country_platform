@@ -139,7 +139,22 @@ The request lifecycle and the access-decision diagrams are in [PRD §7.1–7.4](
    - **Every viewset** will get its queryset from `CountryScopedMixin.get_queryset()`, from stage 8.
    - **The Django admin is an LEP-only console** (`core/admin_site.py`). Its site admits only active LEP Admins, so a Country Admin or Officer is refused **even if `is_staff` or `is_superuser` is ticked on their account by mistake**. Country users work through the API and web UI instead.
    - **The admin is scoped anyway.** As a backstop, every admin list, inline and foreign-key dropdown also goes through `for_user()` (`countries/admin_scoping.py`), so relaxing the gate later couldn't leak data. A test fails if any admin for a model holding country data isn't scoped.
-2. **Write path.** `RecordService.create()` sets `country` from `user.country` for country roles. A `country` value in the request body is ignored for them and required from LEP Admins.
+2. **Write path** (`records/services.py`). **Every** create, edit and status change goes through `create_record()`, `update_record()` and `change_status()`, whether it comes from the admin, the API or the web UI:
+   - **Country comes from the user.** For country roles, `country` is taken from the user's account, and any `country` in the request is **ignored**. LEP Admins must name one.
+   - **Edits respect isolation.** Editing and status changes require `can_access_country()`.
+   - **New records start at the workflow's initial status**, and `rules_version` records which configuration version was in force.
+   - **A blank reference is generated:** the next free number in the country's current format.
+     - **Simultaneous creates can't collide.** While a number is picked and saved, the **country's row is locked** (`SELECT … FOR UPDATE`), so creates in the same country take numbers one after another. Other countries aren't blocked.
+     - **Proved with real threads on Postgres.** 10 simultaneous creates give 10 unique references, a second creator waits while the first holds a number, and other countries carry on. Without the lock, half of the 10 failed with only a retry to fall back on.
+     - **The unique constraint is the backstop.** A hand-typed reference can land on the same number, so a duplicate-reference error (and only that error) is retried up to 5 times. A reference typed by hand is never renumbered silently; a duplicate is an error.
+   - **Validation, against the country's rules, reporting every error at once:**
+     - the reference matches the country's format, and the error shows an example such as `ESS-000001`
+     - the reference is unique in the country
+     - the district and programme exist **in that country**
+     - the programme is active
+     - the registration date isn't after **today in the country's own timezone**
+     - extra fields match their type and limits, required ones are present, and fields the country didn't select are rejected
+   - **Status changes lock the database row** (`select_for_update`) and check the workflow against the stored status, so two concurrent changes can't both pass.
 3. **Relational integrity.** The service checks that the district and programme belong to the record's country. In Postgres, a composite foreign key on `(district_id, country_id)` → `District(id, country_id)` is created by a migration, so the database rejects a mismatch even if the code is wrong.
 4. **No existence leaks.** Object lookups go through the scoped queryset, so an object in another country returns 404, not 403.
 5. **Tests.**
@@ -178,14 +193,15 @@ Admins **choose from predefined options and never write rules by hand**. An earl
 - **Other code reads an immutable `CountryRules` object** returned by `country.get_rules()`.
 - **Ulthos example:** workflow `with_review`, prefix `ULT`, 6 digits, extra field `household_size` (required). A country that needs something outside these options gets a new preset or catalogue entry, or, for truly different behaviour, a registered workflow class (tier 3).
 
-Workflow registry:
+Workflow registry (`records/workflows.py`). The service always asks `get_workflow(country)`. Every country gets `ConfigWorkflow`, driven by its configuration, unless a subclass is registered for its code with `@register_workflow("ULT")`. That subclass can add create checks, narrow the allowed transitions, or react after a status change, without any shared code branching on country names. `allowed_transitions(user, record)` is also where role rules ("who may verify") go.
+
 
 ```mermaid
 flowchart LR
     S["RecordService"] --> R{"workflow_registry.get(country.code)"}
     R -- "registered override" --> C["e.g. UlthosWorkflow<br/>(subclass of ConfigWorkflow)"]
     R -- "none" --> D["ConfigWorkflow<br/>(driven purely by configuration)"]
-    C --> H["Hooks: validate_create, can_transition,<br/>on_transition"]
+    C --> H["Hooks: validate_create, allowed_transitions,<br/>on_transition"]
     D --> H
 ```
 
