@@ -374,18 +374,20 @@ This is also the endpoint the central platform would call on a country cell in t
 
 ### 6.5 `GET /api/v1/records/`
 
-Lists operational records. Country users only see their own country's records. Default ordering is newest registration first.
+Lists operational records. **LEP Admins see every country's records. Country users see only their own country's.** Default order is newest registration first.
 
 | Query param | Type | Description |
 |---|---|---|
-| `status` | string | Exact match |
-| `program` | string | Programme code |
-| `district` | string | District code |
-| `registered_from`, `registered_to` | date | Inclusive date range |
-| `country` | string | Country code. **LEP Admin only**; ignored for country users. |
-| `search` | string | Prefix match on `beneficiary_reference` |
-| `ordering` | string | `registration_date`, `-registration_date`, `beneficiary_reference`, `status` |
-| `page`, `page_size` | int | Pagination (max 100) |
+| `status` | string | Exact match, e.g. `verified` |
+| `program` | string | Programme code, e.g. `FEED` |
+| `district` | string | District code, e.g. `MEE` |
+| `registered_from`, `registered_to` | date `YYYY-MM-DD` | Inclusive date range |
+| `country` | string | Country code. Useful for LEP Admins. For country users it can only narrow: `?country=WES` from an Essos user returns an empty list. |
+| `search` | string | Reference **starts with** the term (case-insensitive), e.g. `ESS-0001` |
+| `ordering` | string | `registration_date`, `beneficiary_reference`, `status` or `created_at`. Prefix `-` for descending. |
+| `page`, `page_size` | int | Pagination (default 25, max 100) |
+
+Invalid values (a date that isn't a date, an unknown `ordering`) return `400 validation_error` naming the parameter. They're never silently ignored.
 
 ```bash
 curl "http://localhost:8000/api/v1/records/?status=verified&program=FEED&page_size=2" \
@@ -408,6 +410,7 @@ curl "http://localhost:8000/api/v1/records/?status=verified&program=FEED&page_si
       "status": "verified",
       "registration_date": "2026-12-04",
       "extra_data": {},
+      "rules_version": 1,
       "created_by": "essos_officer",
       "created_at": "2026-12-04T06:12:33Z",
       "updated_at": "2026-12-05T08:01:10Z"
@@ -416,37 +419,37 @@ curl "http://localhost:8000/api/v1/records/?status=verified&program=FEED&page_si
 }
 ```
 
-`400 validation_error` is returned for bad filter values, for example `registered_from=not-a-date`.
+`id` is the record's public UUID. The internal database ID is never exposed. The list always takes **2 database queries**, however many rows a page holds.
 
 ### 6.6 `POST /api/v1/records/`
 
-Creates a record. Rate limit scope: `record_create`.
+Creates a record through the record service, which applies the country's rules (ARCHITECTURE §5.2).
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `beneficiary_reference` | string | optional | **Omit it, or send it blank, to get the next free number** in the country's format (e.g. `ESS-000043`). If given, it must match the country's `reference_pattern` and be unique within the country. |
-| `district` | string | ✅ | A district code in **the record's country** |
-| `program` | string | ✅ | An active programme code in the record's country |
-| `registration_date` | date | ✅ | Cannot be in the future |
-| `extra_data` | object | depends | Validated against the country's `extra_fields`. Unknown keys are rejected. |
-| `country` | string | LEP Admin only | Country code. **Ignored for country users**, whose own country is always used. |
+| `district` | string | ✅ | District code **in the record's country** |
+| `program` | string | ✅ | Code of an **active** programme in the record's country |
+| `registration_date` | date | ✅ | Not after today **in the country's own timezone** |
+| `beneficiary_reference` | string | optional | **Omit it, or send it blank, to get the next free number** (e.g. `ULT-000096`). If given, it must match the country's format and be unique in the country. |
+| `extra_data` | object | depends | Only the country's selected extra fields, with their types and limits. Required ones must be present. |
+| `country` | string | LEP Admin: ✅ | Country code (case-insensitive). **Ignored for country users**, who always create in their own country. |
 
-`status` cannot be set here. It always starts as the country's `initial_status`.
+- **The server sets** `status` (the workflow's initial status), `created_by` and `rules_version`.
+- **Any other field returns `400`**, for example `"status": "enrolled"` gives `{"status": ["This field cannot be set here."]}`. It's never silently ignored.
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/records/ \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-        "beneficiary_reference": "ULT-000096",
         "district": "NOR",
         "program": "CASH",
-        "registration_date": "2026-12-06",
-        "extra_data": {"household_size": 5}
+        "registration_date": "2026-12-01",
+        "extra_data": {"household_size": 5, "village": "Hilltop"}
       }'
 ```
 
-`201 Created` (with a `Location: /api/v1/records/{id}/` header)
+`201 Created`, with a `Location: /api/v1/records/{id}/` header (Ulthos officer, demo data)
 ```json
 {
   "id": "c2f9d8a1-6b47-4e0b-8d0f-5a9e3b7c1d24",
@@ -455,58 +458,62 @@ curl -X POST http://localhost:8000/api/v1/records/ \
   "district": {"code": "NOR", "name": "Northern Reach"},
   "program": {"code": "CASH", "name": "Cash Transfers"},
   "status": "registered",
-  "registration_date": "2026-12-06",
-  "extra_data": {"household_size": 5},
+  "registration_date": "2026-12-01",
+  "extra_data": {"household_size": 5, "village": "Hilltop"},
+  "rules_version": 1,
   "created_by": "ulthos_officer",
   "created_at": "2026-12-06T07:50:02Z",
-  "updated_at": "2026-12-06T07:50:02Z"
+  "updated_at": "2026-12-06T07:50:02Z",
+  "allowed_transitions": ["pending_review", "rejected"]
 }
 ```
 
-`400 validation_error`
+`400 validation_error`. Every problem is reported at once, keyed by request field:
 ```json
 {
   "error": {
     "code": "validation_error",
     "message": "Invalid input.",
     "details": {
-      "beneficiary_reference": ["A record with this reference already exists in Ulthos."],
       "district": ["Unknown district 'MEE' for Ulthos."],
-      "extra_data": {"household_size": ["This field is required."]}
+      "registration_date": ["Registration date cannot be in the future."],
+      "extra_data": ["household_size: this field is required."]
     }
   }
 }
 ```
 
-**Isolation example.** An Ulthos officer sends `"country": "WES"`. The field is ignored, and the record is created in Ulthos or rejected because the district doesn't exist there. It is never created in Westeros.
+**Isolation example:** an Ulthos officer sends `"country": "WES"`. The field is ignored and the record is created in Ulthos, or rejected if the district doesn't exist there. It's never created in Westeros.
 
 ### 6.7 `GET /api/v1/records/{id}/` and `PATCH /api/v1/records/{id}/`
 
-`GET` returns one record in the same shape as the list items. Another country's record returns `404`.
+**`GET`** returns one record, plus **`allowed_transitions`**: the statuses the caller may move it to next. A UI can show exactly those buttons. Another country's record, a missing record and a malformed ID all return the same `404`.
 
-`PATCH` only accepts `status`, and the change must be allowed by the country's workflow.
+**`PATCH`** changes the **status only**, and only to a status the country's workflow allows. The change runs under a row lock (ARCHITECTURE §5.2).
 
 ```bash
-curl -X PATCH http://localhost:8000/api/v1/records/7b0e4a52-3c1f-4c6e-9a43-0f2d1c6e8b11/ \
+curl -X PATCH http://localhost:8000/api/v1/records/c2f9d8a1-6b47-4e0b-8d0f-5a9e3b7c1d24/ \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"status": "enrolled"}'
+  -d '{"status": "pending_review"}'
 ```
 
-`200 OK` returns the updated record.
+`200 OK` returns the updated record. In this example `status` is `pending_review` and `allowed_transitions` is `["verified", "rejected"]`.
 
-`400 invalid_transition`
+`400 invalid_transition` (Ulthos can't skip its review step)
 ```json
 {
   "error": {
     "code": "invalid_transition",
-    "message": "Transition verified → exited is not allowed in Essos.",
-    "details": {"from": "verified", "to": "exited", "allowed": ["enrolled", "rejected"]}
+    "message": "Transition registered → verified is not allowed in Ulthos.",
+    "details": {"from": "registered", "to": "verified", "allowed": ["pending_review", "rejected"]}
   }
 }
 ```
 
-Sending any field other than `status` returns `400 validation_error`.
+- **Only `status` can be sent.** Any other field, or an empty body, returns `400 validation_error`.
+- **Another country's record returns `404`**, and the status is unchanged.
+- **`PUT` and `DELETE` return `405`.** Records are never replaced or deleted through the API, which keeps the history of every beneficiary.
 
 ### 6.8 `GET /api/v1/users/`
 

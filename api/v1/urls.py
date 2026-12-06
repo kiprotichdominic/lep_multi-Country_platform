@@ -14,6 +14,7 @@ app_name = "v1"
 # SimpleRouter (not DefaultRouter): no browsable root view listing every endpoint.
 router = SimpleRouter()
 router.register("countries", views.CountryViewSet, basename="country")
+router.register("records", views.RecordViewSet, basename="record")
 
 urlpatterns = [
     # Authentication (JWT). Refresh tokens rotate; used ones are blacklisted.
