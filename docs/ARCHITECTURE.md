@@ -141,27 +141,29 @@ Customisation has three tiers. Each tier is used only when the one before it is 
 | Tier | Mechanism | Example |
 |---|---|---|
 | 1. Reference data | Rows in `District` and `Program` | Essos runs "Livelihoods" and Westeros doesn't |
-| 2. Configuration | `CountryConfiguration.settings` (JSON, validated against a schema) | Reference format, statuses, transitions, required extra fields |
+| 2. Configuration | `CountryConfiguration`: choices from predefined options only | Workflow preset, reference prefix and length, extra fields from a catalogue |
 | 3. Code hook | A workflow class registered for the country code | A country that needs an external verification call before `enrolled` |
 
-Example configuration for Ulthos, which adds a review step and requires an extra field:
+**How configuration works** (implemented in `countries/presets.py` and `countries/rules.py`):
 
-```json
-{
-  "reference_pattern": "^ULT-\\d{6}$",
-  "statuses": ["registered", "pending_review", "verified", "enrolled", "exited", "rejected"],
-  "initial_status": "registered",
-  "transitions": {
-    "registered":     ["pending_review", "rejected"],
-    "pending_review": ["verified", "rejected"],
-    "verified":       ["enrolled", "rejected"],
-    "enrolled":       ["exited"]
-  },
-  "extra_fields": {
-    "household_size": {"type": "integer", "required": true, "min": 1}
-  }
-}
-```
+Admins **choose from predefined options and never write rules by hand**. An earlier draft stored free-form JSON overrides. That was dropped, because JSON that is well-formed can still be meaningless, for example a pattern like `^.*$` that accepts any reference.
+
+| Choice | Stored as | Options |
+|---|---|---|
+| Workflow | `workflow` | `standard`: registered → verified → enrolled → exited, with rejection possible at the first two stages. `with_review`: adds `pending_review` before verification. |
+| Reference format | `reference_prefix` + `reference_digits` | The prefix defaults to the country code, and the digit count is 4–12. The regex is **generated**, so `ULT` with 6 digits gives `ULT-000001`. |
+| Extra record fields | `extra_fields` + `required_fields` | Checkboxes from a fixed catalogue: household size, head of household, national ID, phone number, date of birth, village, disability. Each selected field can be marked required. |
+
+- **A country with no configuration row** runs on the standard workflow, a `<CODE>-000000` reference and no extra fields.
+- **Options live in code.** They're product decisions, so adding a workflow or a catalogue field goes through code review and tests. Choosing among them is configuration and needs no deployment.
+- **Invalid choices never reach the database.** These are rejected when the configuration is saved, from the admin or from code:
+  - an unknown workflow or field
+  - a digit count out of range
+  - a required field that isn't selected
+- **A second check behind the first.** The assembled rules are also validated by `CountryRules.from_settings()`, which checks statuses, transitions and field specs. That also protects against a bug in a preset.
+- **Any change to a choice bumps `version`**, so it's always possible to tell which rule set was in force.
+- **Other code reads an immutable `CountryRules` object** returned by `country.get_rules()`.
+- **Ulthos example:** workflow `with_review`, prefix `ULT`, 6 digits, extra field `household_size` (required). A country that needs something outside these options gets a new preset or catalogue entry, or, for truly different behaviour, a registered workflow class (tier 3).
 
 Workflow registry:
 
@@ -206,7 +208,11 @@ erDiagram
     COUNTRY_CONFIGURATION {
         bigint id PK
         bigint country_id FK "unique"
-        jsonb settings
+        varchar workflow "preset key"
+        varchar reference_prefix "blank = country code"
+        smallint reference_digits "4-12"
+        jsonb extra_fields "catalogue keys"
+        jsonb required_fields "subset of extra_fields"
         int version
         timestamptz updated_at
     }
