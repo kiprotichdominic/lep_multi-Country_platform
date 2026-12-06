@@ -321,7 +321,11 @@ erDiagram
     COUNTRY_CONFIGURATION {
         bigint id PK
         bigint country_id FK "unique"
-        json settings "statuses, transitions, reference regex, extra fields"
+        string workflow "predefined preset"
+        string reference_prefix
+        int reference_digits
+        json extra_fields "keys from a fixed catalogue"
+        json required_fields
         int version
     }
     DISTRICT {

@@ -13,6 +13,11 @@ currency_code_validator = RegexValidator(
     message="Currency must be a three-letter ISO 4217 style code (e.g. USD).",
 )
 
+reference_data_code_validator = RegexValidator(
+    regex=r"^[A-Z0-9]{2,10}$",
+    message="Code must be 2-10 uppercase letters or digits (e.g. MEE).",
+)
+
 
 def validate_timezone(value: str) -> None:
     """Accept only IANA timezone names that the runtime can resolve."""

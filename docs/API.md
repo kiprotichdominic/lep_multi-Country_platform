@@ -216,6 +216,7 @@ curl http://localhost:8000/api/v1/countries/2/ -H "Authorization: Bearer $TOKEN"
   "timezone": "Africa/Nairobi",
   "currency": "ESD",
   "configuration": {
+    "workflow": "standard",
     "version": 1,
     "reference_pattern": "^ESS-\\d{6}$",
     "statuses": ["registered", "verified", "enrolled", "exited", "rejected"],
