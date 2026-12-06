@@ -1,0 +1,30 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+# INSTALL_DEV=true adds test tooling (used by docker-compose for local dev).
+ARG INSTALL_DEV=false
+COPY requirements/ requirements/
+RUN if [ "$INSTALL_DEV" = "true" ]; then \
+        pip install -r requirements/dev.txt; \
+    else \
+        pip install -r requirements/base.txt; \
+    fi
+
+COPY . .
+
+# Static files are collected at build time; collectstatic needs no database.
+RUN DJANGO_SETTINGS_MODULE=ve_platform.settings.dev python manage.py collectstatic --noinput
+
+RUN useradd --create-home --uid 1000 app && chown -R app:app /app
+USER app
+
+EXPOSE 8000
+
+# Production entrypoint. Migrations run as a separate release step, not here.
+CMD ["gunicorn", "ve_platform.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--access-logfile", "-"]
