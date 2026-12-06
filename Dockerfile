@@ -24,7 +24,10 @@ RUN DJANGO_SETTINGS_MODULE=ve_platform.settings.dev python manage.py collectstat
 RUN useradd --create-home --uid 1000 app && chown -R app:app /app
 USER app
 
+# gunicorn reads its worker count from WEB_CONCURRENCY; override it per deployment.
+ENV WEB_CONCURRENCY=3
+
 EXPOSE 8000
 
 # Production entrypoint. Migrations run as a separate release step, not here.
-CMD ["gunicorn", "ve_platform.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--access-logfile", "-"]
+CMD ["gunicorn", "ve_platform.wsgi:application", "--bind", "0.0.0.0:8000", "--access-logfile", "-"]

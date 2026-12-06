@@ -170,6 +170,7 @@ docs/          architecture, decisions, API, requirements, plan, wireframes
 
 The prototype is not production-ready, but it is built to be deployed as a container. [ARCHITECTURE §10](docs/ARCHITECTURE.md#10-deployment-architecture) and [TECHNICAL_DECISIONS Q1](docs/TECHNICAL_DECISIONS.md#q1-how-would-you-deploy-and-maintain-this-application-across-westeros-essos-and-ulthos) have the full picture.
 
+- **Live demo.** Deployed to a Hetzner VPS at https://lep.kiprotichdominic.com (PostgreSQL 16 + Redis 7, deployed from `main` after CI passes). Setup and operations: [infra/hetzner/README.md](infra/hetzner/README.md).
 - **Image.** The `Dockerfile` builds a non-root image that serves the app with gunicorn and WhiteNoise. Static files are collected at build time.
 - **Settings.** Run with `DJANGO_SETTINGS_MODULE=ve_platform.settings.prod` and set at least `DJANGO_SECRET_KEY`, `DATABASE_URL` and `DJANGO_ALLOWED_HOSTS`. Startup fails if any of them is missing.
 - **Services.** PostgreSQL, and Redis (`REDIS_URL`) as soon as there is more than one worker or instance.
