@@ -7,6 +7,8 @@ from records.tests.factories import OperationalRecordFactory
 
 pytestmark = pytest.mark.django_db
 
+ADD_URL = "admin:records_operationalrecord_add"
+
 
 @pytest.fixture
 def admin_client(client):
@@ -14,8 +16,23 @@ def admin_client(client):
     return client
 
 
+def add_url(country=None):
+    url = reverse(ADD_URL)
+    return f"{url}?country={country.pk}" if country else url
+
+
 def change_url(record):
     return reverse("admin:records_operationalrecord_change", args=[record.pk])
+
+
+def add_data(template, **overrides):
+    data = {
+        "district": template.district.pk,
+        "program": template.program.pk,
+        "registration_date": "2026-01-01",
+    }
+    data.update(overrides)
+    return data
 
 
 def change_data(record, **overrides):
@@ -24,11 +41,22 @@ def change_data(record, **overrides):
         "district": record.district.pk,
         "program": record.program.pk,
         "registration_date": record.registration_date.isoformat(),
-        "extra_data": "{}",
         "status": record.status,
     }
     data.update(overrides)
     return data
+
+
+@pytest.fixture
+def household_country():
+    """A country collecting household size (required), village and two optional fields."""
+    template = OperationalRecordFactory(country=CountryFactory(code="ULT"))
+    CountryConfigurationFactory(
+        country=template.country,
+        extra_fields=["household_size", "village", "head_of_household", "date_of_birth"],
+        required_fields=["household_size"],
+    )
+    return template
 
 
 def test_record_admin_pages_load(admin_client):
@@ -36,43 +64,150 @@ def test_record_admin_pages_load(admin_client):
 
     for url in [
         reverse("admin:records_operationalrecord_changelist"),
-        reverse("admin:records_operationalrecord_add"),
+        add_url(),
+        add_url(record.country),
         change_url(record),
     ]:
         assert admin_client.get(url).status_code == 200
 
 
+class TestChooseCountryFirst:
+    def test_add_without_country_lists_active_countries(self, admin_client):
+        active = CountryFactory(name="Essos")
+        CountryFactory(name="Retired", is_active=False)
+
+        content = admin_client.get(add_url()).content.decode()
+
+        assert "choose a country" in content
+        assert f'href="?country={active.pk}"' in content
+        assert "Retired" not in content
+        assert 'name="district"' not in content  # no form yet
+
+    def test_unknown_country_shows_the_chooser_again(self, admin_client):
+        content = admin_client.get(f"{reverse(ADD_URL)}?country=99999").content.decode()
+
+        assert "choose a country" in content
+
+    def test_form_only_offers_the_chosen_countrys_districts_and_programs(self, admin_client):
+        mine, other = OperationalRecordFactory(), OperationalRecordFactory()
+
+        content = admin_client.get(add_url(mine.country)).content.decode()
+
+        assert mine.district.name in content
+        assert other.district.name not in content
+        assert other.program.name not in content
+
+
 class TestCreate:
-    def test_add_form_has_no_status_field(self, admin_client):
-        response = admin_client.get(reverse("admin:records_operationalrecord_add"))
+    def test_add_form_has_no_status_reference_or_json_field(self, admin_client):
+        record = OperationalRecordFactory()
 
-        assert 'name="status"' not in response.content.decode()
+        content = admin_client.get(add_url(record.country)).content.decode()
 
-    def test_new_record_gets_initial_status_creator_and_rules_version(self, admin_client):
-        template = OperationalRecordFactory()
-        CountryConfigurationFactory(country=template.country, reference_digits=8)  # version 1
+        assert 'name="status"' not in content
+        assert 'name="beneficiary_reference"' not in content
+        assert 'name="extra_data"' not in content
+
+    def test_new_record_gets_initial_status_creator_reference_and_rules_version(self, admin_client):
+        template = OperationalRecordFactory(
+            country=CountryFactory(code="ESS"), beneficiary_reference="ESS-000041"
+        )
+        CountryConfigurationFactory(country=template.country)
         config = template.country.configuration
-        config.reference_digits = 7
+        config.workflow = "with_review"
         config.save()  # version 2
-        data = {
-            "country": template.country.pk,
-            "beneficiary_reference": f"{template.country.code}-0000001",
-            "district": template.district.pk,
-            "program": template.program.pk,
-            "registration_date": "2026-12-01",
-            "extra_data": "{}",
-            "status": "enrolled",  # forged: must be ignored on create
-        }
+        data = add_data(template, status="enrolled", beneficiary_reference="ESS-999999")
 
-        response = admin_client.post(reverse("admin:records_operationalrecord_add"), data)
+        response = admin_client.post(add_url(template.country), data)  # forged extras ignored
 
         assert response.status_code == 302
-        record = template.country.records.get(
-            beneficiary_reference=f"{template.country.code}-0000001"
-        )
+        record = template.country.records.get(beneficiary_reference="ESS-000042")
         assert record.status == "registered"
         assert record.created_by.is_lep_admin
         assert record.rules_version == 2
+
+    def test_country_cannot_be_swapped_in_the_post(self, admin_client):
+        template, other = OperationalRecordFactory(), OperationalRecordFactory()
+
+        admin_client.post(add_url(template.country), add_data(template, country=other.country.pk))
+
+        assert template.country.records.count() == 2
+        assert other.country.records.count() == 1
+
+
+class TestExtraFieldsAsFormFields:
+    def test_add_form_shows_one_typed_input_per_selected_field(
+        self, admin_client, household_country
+    ):
+        content = admin_client.get(add_url(household_country.country)).content.decode()
+
+        assert 'name="extra__household_size"' in content
+        assert 'type="number"' in content
+        assert 'name="extra__village"' in content
+        assert 'name="extra__date_of_birth"' in content and 'type="date"' in content
+        assert 'name="extra__head_of_household"' in content and ">Yes<" in content
+        assert 'name="extra__national_id"' not in content  # not selected by this country
+
+    def test_values_are_saved_as_typed_json(self, admin_client, household_country):
+        data = add_data(
+            household_country,
+            extra__household_size="4",
+            extra__village="Hilltop",
+            extra__head_of_household="false",
+            extra__date_of_birth="1990-04-12",
+        )
+
+        response = admin_client.post(add_url(household_country.country), data)
+
+        assert response.status_code == 302
+        record = household_country.country.records.latest("id")
+        assert record.extra_data == {
+            "household_size": 4,
+            "village": "Hilltop",
+            "head_of_household": False,
+            "date_of_birth": "1990-04-12",
+        }
+
+    def test_blank_optional_fields_are_left_out(self, admin_client, household_country):
+        data = add_data(household_country, extra__household_size="2", extra__village="")
+
+        admin_client.post(add_url(household_country.country), data)
+
+        assert household_country.country.records.latest("id").extra_data == {"household_size": 2}
+
+    @pytest.mark.parametrize(
+        ("value", "message"),
+        [("", "This field is required."), ("0", "greater than or equal to 1"), ("51", "50")],
+    )
+    def test_invalid_values_are_shown_on_the_field(
+        self, admin_client, household_country, value, message
+    ):
+        data = add_data(household_country, extra__household_size=value)
+
+        response = admin_client.post(add_url(household_country.country), data)
+
+        assert response.status_code == 200
+        assert message in response.content.decode()
+        assert household_country.country.records.count() == 1
+
+    def test_edit_form_is_prefilled_and_saves_changes(self, admin_client, household_country):
+        record = OperationalRecordFactory(
+            country=household_country.country,
+            extra_data={"household_size": 3, "head_of_household": True},
+        )
+
+        content = admin_client.get(change_url(record)).content.decode()
+        assert 'name="extra__household_size" value="3"' in content
+        assert '<option value="true" selected>Yes</option>' in content
+        assert 'name="extra_data"' not in content
+
+        response = admin_client.post(
+            change_url(record), change_data(record, extra__household_size="6")
+        )
+
+        assert response.status_code == 302
+        record.refresh_from_db()
+        assert record.extra_data == {"household_size": 6}
 
 
 class TestStatusDropdown:
@@ -125,29 +260,17 @@ class TestStatusDropdown:
         assert record.status == "registered"
 
 
-def test_country_cannot_be_changed_after_creation(admin_client):
-    record = OperationalRecordFactory()
-    other = CountryFactory()
-
-    admin_client.post(change_url(record), change_data(record, country=other.pk))
-
-    record.refresh_from_db()
-    assert record.country != other
-
-
 class TestServiceRulesInAdmin:
     """The admin validates through the record service, so country rules apply here too."""
 
-    def add(self, admin_client, template, **overrides):
-        data = {
-            "country": template.country.pk,
-            "district": template.district.pk,
-            "program": template.program.pk,
-            "registration_date": "2026-01-01",
-            "extra_data": "{}",
-        }
-        data.update(overrides)
-        return admin_client.post(reverse("admin:records_operationalrecord_add"), data)
+    def test_country_cannot_be_changed_after_creation(self, admin_client):
+        record = OperationalRecordFactory()
+        other = CountryFactory()
+
+        admin_client.post(change_url(record), change_data(record, country=other.pk))
+
+        record.refresh_from_db()
+        assert record.country != other
 
     def test_wrong_reference_format_is_shown_when_editing(self, admin_client):
         record = OperationalRecordFactory()
@@ -159,28 +282,16 @@ class TestServiceRulesInAdmin:
         assert response.status_code == 200
         assert "reference format, e.g." in response.content.decode()
 
-    def test_missing_required_extra_field_is_shown(self, admin_client):
-        template = OperationalRecordFactory()
-        CountryConfigurationFactory(
-            country=template.country,
-            extra_fields=["household_size"],
-            required_fields=["household_size"],
+    def test_district_from_another_country_is_not_a_valid_choice(self, admin_client):
+        template, foreign = OperationalRecordFactory(), OperationalRecordFactory()
+
+        response = admin_client.post(
+            add_url(template.country), add_data(template, district=foreign.district.pk)
         )
 
-        response = self.add(admin_client, template)
-
         assert response.status_code == 200
-        assert "household_size: this field is required." in response.content.decode()
-
-    def test_district_from_another_country_is_rejected(self, admin_client):
-        template = OperationalRecordFactory()
-        foreign = OperationalRecordFactory()
-
-        response = self.add(admin_client, template, district=foreign.district.pk)
-
-        assert response.status_code == 200
-        assert "District does not belong to the record" in response.content.decode()
-        assert template.country.records.count() == 1  # nothing new saved
+        assert "Select a valid choice" in response.content.decode()
+        assert template.country.records.count() == 1
 
     def test_editing_details_is_validated_too(self, admin_client):
         record = OperationalRecordFactory()
@@ -191,31 +302,6 @@ class TestServiceRulesInAdmin:
 
         assert response.status_code == 200
         assert "cannot be in the future" in response.content.decode()
-
-
-class TestGeneratedReferenceInAdmin:
-    def test_add_form_has_no_reference_field(self, admin_client):
-        content = admin_client.get(reverse("admin:records_operationalrecord_add")).content
-
-        assert b'name="beneficiary_reference"' not in content
-
-    def test_reference_is_generated_and_posted_value_ignored(self, admin_client):
-        template = OperationalRecordFactory(
-            country=CountryFactory(code="ESS"), beneficiary_reference="ESS-000041"
-        )
-        data = {
-            "country": template.country.pk,
-            "beneficiary_reference": "ESS-999999",  # forged: no such field on add
-            "district": template.district.pk,
-            "program": template.program.pk,
-            "registration_date": "2026-01-01",
-            "extra_data": "{}",
-        }
-
-        response = admin_client.post(reverse("admin:records_operationalrecord_add"), data)
-
-        assert response.status_code == 302
-        assert template.country.records.filter(beneficiary_reference="ESS-000042").exists()
 
     def test_reference_stays_required_when_editing(self, admin_client):
         record = OperationalRecordFactory()

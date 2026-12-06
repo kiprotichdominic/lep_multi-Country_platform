@@ -1,0 +1,26 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; {% translate 'Add' %}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>Each country has its own districts, programs and record fields. Choose the country this record belongs to.</p>
+  {% if countries %}
+    <ul class="choose-country">
+      {% for country in countries %}
+        <li><a class="addlink" href="?country={{ country.pk }}">{{ country.name }} ({{ country.code }})</a></li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>No active countries yet. Add a country first.</p>
+  {% endif %}
+</div>
+{% endblock %}

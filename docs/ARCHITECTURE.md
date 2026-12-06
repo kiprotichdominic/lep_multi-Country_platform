@@ -329,6 +329,9 @@ Dashboards use one `GROUP BY` aggregate query per breakdown, never a count per r
 
 - **Two record identifiers:** a `bigint` primary key for joins, and a UUID `public_id` in URLs so record IDs can't be enumerated or counted.
 - **`extra_data` is JSONB:** country-specific fields don't need schema migrations. They are validated against the country's configuration, and the core fields stay in typed columns so they can be indexed and filtered.
+  - **People never type the JSON.** `records/extra_fields.py` turns each field a country selected into a typed form input: a number with min and max, text with a maximum length, a Yes/No choice, a date picker, or a dropdown. The Django admin uses it now and the web UI will use it later.
+  - **The admin's add page starts by choosing the country.** That decides which districts, programmes and extra fields the form offers, and the country can't be changed on the form afterwards.
+  - **The API keeps a JSON object.** `GET /countries/{id}/` describes the fields so clients know what to send.
 - **Status is a `varchar`, not a database enum:** valid values differ by country, so the configuration and the service validate them.
 - **One role per user, set on `User`:** this keeps the check constraint simple. Supporting users in several countries later means adding a `CountryMembership(user, country, role)` table (§12).
 
