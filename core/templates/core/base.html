@@ -1,30 +1,218 @@
 {% load static %}
 <!doctype html>
-<html lang="en">
+<html lang="en" class="h-100">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}VE Operations{% endblock %}</title>
+  <title>{% block title %}LEP Platform{% endblock %} | LEP Platform</title>
+  <link rel="icon" href="{% static 'favicon.ico' %}" sizes="32x32">
+  <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
+  <link rel="manifest" href="{% static 'site.webmanifest' %}">
+  <meta name="theme-color" content="#123d2f">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link href="{% static 'css/app.css' %}" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css" rel="stylesheet">
+  <link href="{% static 'css/app.css' %}?v=2" rel="stylesheet">
 </head>
-<body class="bg-light">
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-  <div class="container">
-    <a class="navbar-brand" href="{% url 'dashboard' %}">VE Operations</a>
-    <div class="ms-auto d-flex align-items-center gap-3">
-      {% if request.user.is_authenticated %}
-        <span class="text-white-50 small">{{ request.user.username }}</span>
-        <form method="post" action="{% url 'logout' %}">
-          {% csrf_token %}
-          <button class="btn btn-sm btn-outline-light" type="submit">Sign out</button>
-        </form>
+<body class="h-100 bg-white">
+{% if request.user.is_authenticated %}
+{% with current=request.resolver_match.url_name %}
+
+{# Sidebar: fixed on large screens, slide-in (offcanvas) below the lg breakpoint #}
+<aside class="offcanvas-lg offcanvas-start app-sidebar" tabindex="-1" id="appSidebar" aria-labelledby="appSidebarLabel">
+  <div class="d-flex flex-column h-100 px-4 pb-3 overflow-y-auto">
+    <div class="d-flex align-items-center justify-content-between app-brand">
+      <a class="d-flex align-items-center gap-2 text-decoration-none" href="{% url 'dashboard' %}" id="appSidebarLabel">
+        <img class="app-logo" src="{% static 'img/logo.svg' %}" width="32" height="32" alt="">
+        <span class="fw-semibold text-body">LEP Platform</span>
+      </a>
+      <button type="button" class="btn-close d-lg-none" data-bs-dismiss="offcanvas" data-bs-target="#appSidebar" aria-label="Close sidebar"></button>
+    </div>
+
+    <nav class="d-flex flex-column flex-grow-1" aria-label="Main">
+      <ul class="list-unstyled app-nav mb-4">
+        <li><a class="app-nav-link{% if current == 'dashboard' or current == 'country_dashboard' %} active{% endif %}" href="{% url 'dashboard' %}" {% if current == 'dashboard' %}aria-current="page"{% endif %}>
+          <i class="bi bi-house" aria-hidden="true"></i> Dashboard</a></li>
+        <li><a class="app-nav-link{% if current == 'record_list' or current == 'record_detail' %} active{% endif %}" href="{% url 'record_list' %}" {% if current == 'record_list' %}aria-current="page"{% endif %}>
+          <i class="bi bi-folder2-open" aria-hidden="true"></i> Records</a></li>
+        <li><a class="app-nav-link{% if current == 'record_create' %} active{% endif %}" href="{% url 'record_create' %}" {% if current == 'record_create' %}aria-current="page"{% endif %}>
+          <i class="bi bi-plus-square" aria-hidden="true"></i> New record</a></li>
+        {% if request.user.is_lep_admin %}
+        <li><a class="app-nav-link{% if current == 'country_list' or current == 'country_create' %} active{% endif %}" href="{% url 'country_list' %}" {% if current == 'country_list' %}aria-current="page"{% endif %}>
+          <i class="bi bi-globe2" aria-hidden="true"></i> Countries</a></li>
+        {% endif %}
+        {% if request.user.is_lep_admin or request.user.is_country_admin %}
+        <li><a class="app-nav-link{% if current == 'user_list' %} active{% endif %}" href="{% url 'user_list' %}" {% if current == 'user_list' %}aria-current="page"{% endif %}>
+          <i class="bi bi-people" aria-hidden="true"></i> Users</a></li>
+        {% endif %}
+      </ul>
+
+      <ul class="list-unstyled app-nav mt-auto mb-0">
+        {% if request.user.is_lep_admin and request.user.is_staff %}
+        <li><a class="app-nav-link" href="{% url 'admin:index' %}" target="_blank" rel="noopener"><i class="bi bi-gear" aria-hidden="true"></i> Admin console <span class="visually-hidden">(opens in a new tab)</span><i class="bi bi-box-arrow-up-right ms-auto app-nav-external" aria-hidden="true"></i></a></li>
+        {% endif %}
+        {% if request.user.is_lep_admin %}
+        <li><a class="app-nav-link" href="{% url 'api:v1:docs' %}" target="_blank" rel="noopener"><i class="bi bi-code-square" aria-hidden="true"></i> API docs <span class="visually-hidden">(opens in a new tab)</span><i class="bi bi-box-arrow-up-right ms-auto app-nav-external" aria-hidden="true"></i></a></li>
+        {% endif %}
+        <li>
+          <form method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="app-nav-link app-nav-button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Log out</button>
+          </form>
+        </li>
+      </ul>
+    </nav>
+  </div>
+</aside>
+{% endwith %}
+
+<div class="app-main">
+  {# Top bar #}
+  <header class="app-topbar sticky-top">
+    <div class="app-container d-flex align-items-center gap-3 h-100">
+      <button type="button" class="btn btn-link text-body-secondary p-0 d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#appSidebar" aria-controls="appSidebar">
+        <span class="visually-hidden">Open sidebar</span>
+        <i class="bi bi-list fs-4" aria-hidden="true"></i>
+      </button>
+      <div class="vr d-lg-none" aria-hidden="true"></div>
+
+      <form class="flex-grow-1 position-relative h-100 d-flex align-items-center" action="{% url 'record_list' %}" method="get" role="search">
+        <i class="bi bi-search app-search-icon" aria-hidden="true"></i>
+        <input class="app-search" name="search" placeholder="Search records by reference" aria-label="Search records by reference" value="{{ request.GET.search|default:'' }}">
+      </form>
+
+      {% if request.user.country %}
+      <span class="badge rounded-pill text-bg-light border d-none d-sm-inline" title="Data you can see">{{ request.user.country.name }}</span>
+      <div class="vr d-none d-lg-block" aria-hidden="true"></div>
       {% endif %}
+
+      <div class="dropdown">
+        <button class="btn btn-link text-decoration-none d-flex align-items-center gap-2 p-0" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+          <span class="visually-hidden">Open user menu</span>
+          <span class="app-avatar" aria-hidden="true">{{ request.user.username|slice:":2"|upper }}</span>
+          <span class="d-none d-lg-flex align-items-center text-body fw-semibold small">
+            {{ request.user.get_full_name|default:request.user.username }}
+            <i class="bi bi-chevron-down ms-2 text-body-secondary" aria-hidden="true"></i>
+          </span>
+        </button>
+        <div class="dropdown-menu dropdown-menu-end shadow-sm">
+          <div class="px-3 py-2 small">
+            <div class="fw-semibold">{{ request.user.username }}</div>
+            <div class="text-body-secondary">{{ request.user.get_role_display }}</div>
+          </div>
+          <div class="dropdown-divider"></div>
+          <form method="post" action="{% url 'logout' %}" class="px-2">
+            {% csrf_token %}
+            <button class="dropdown-item rounded" type="submit"><i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i>Sign out</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="py-4 py-lg-5">
+    <div class="app-container">
+{% else %}
+{# Signed-out pages (login, 429): no sidebar or top bar; the page lays itself out #}
+<main class="bg-body-tertiary min-vh-100">
+  <div>
+{% endif %}
+      {% for message in messages %}
+        <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}" role="alert">{{ message }}</div>
+      {% endfor %}
+      {% block content %}{% endblock %}
+{% if request.user.is_authenticated %}
+    </div>
+  </main>
+</div>
+{% else %}
+  </div>
+</main>
+{% endif %}
+{% if request.user.is_authenticated %}
+{% comment %}
+Shared confirmation for dangerous actions. A submit button or form with data-confirm="message"
+(optional data-confirm-title, data-confirm-action) asks here first. Without JavaScript the
+action goes ahead, as the server still enforces every rule.
+{% endcomment %}
+<div class="modal fade" id="confirmModal" tabindex="-1" aria-labelledby="confirmModalTitle" aria-describedby="confirmModalBody" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content app-card">
+      <div class="modal-body p-4 d-flex gap-3">
+        <span class="app-confirm-icon flex-shrink-0" aria-hidden="true"><i class="bi bi-exclamation-triangle"></i></span>
+        <div>
+          <h2 class="h6 fw-semibold mb-1" id="confirmModalTitle">Are you sure?</h2>
+          <p class="small text-body-secondary mb-0" id="confirmModalBody"></p>
+        </div>
+      </div>
+      <div class="modal-footer border-0 pt-0 px-4 pb-4">
+        <button type="button" class="btn btn-outline-secondary app-btn-light" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirmModalAction">Confirm</button>
+      </div>
     </div>
   </div>
-</nav>
-<main class="container py-4">
-  {% block content %}{% endblock %}
-</main>
+</div>
+{% endif %}
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
+<script src="{% static 'js/forms.js' %}"></script>
+<script>
+  // Tabbed cards ([data-tabs]): open the tab named in the URL (#records) and
+  // keep the URL in step, so a reload or a shared link lands on the same tab.
+  document.querySelectorAll('[data-tabs]').forEach(function (card) {
+    var fromHash = location.hash && card.querySelector('[data-bs-target="#pane-' + location.hash.slice(1) + '"]');
+    if (fromHash) bootstrap.Tab.getOrCreateInstance(fromHash).show();
+    card.querySelectorAll('[data-bs-toggle="tab"]').forEach(function (button) {
+      button.addEventListener("shown.bs.tab", function () {
+        history.replaceState(null, "", "#" + button.dataset.bsTarget.replace("#pane-", ""));
+      });
+    });
+  });
+  // Bootstrap tooltips are opt-in: any element with data-bs-toggle="tooltip".
+  document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
+    bootstrap.Tooltip.getOrCreateInstance(el);
+  });
+</script>
+{% if request.user.is_authenticated %}
+<script>
+  (function () {
+    var element = document.getElementById("confirmModal");
+    var modal = bootstrap.Modal.getOrCreateInstance(element);
+    var action = document.getElementById("confirmModalAction");
+    var pending = null;
+    // Listens on document, so a page's own submit listener on the form runs first and
+    // can set (or clear) data-confirm from what was filled in.
+    document.addEventListener("submit", function (event) {
+      var form = event.target;
+      var source = event.submitter && event.submitter.dataset.confirm ? event.submitter : form;
+      var message = source.dataset.confirm;
+      if (!message || form.dataset.confirmed) return;
+      event.preventDefault();
+      pending = { form: form, submitter: event.submitter };
+      document.getElementById("confirmModalTitle").textContent = source.dataset.confirmTitle || "Are you sure?";
+      document.getElementById("confirmModalBody").textContent = message;
+      action.textContent = source.dataset.confirmAction || "Confirm";
+      // Destructive by default; data-confirm-tone="primary" for an ordinary step.
+      var primary = source.dataset.confirmTone === "primary";
+      action.classList.toggle("btn-danger", !primary);
+      action.classList.toggle("btn-primary", primary);
+      element.classList.toggle("is-primary", primary);
+      element.querySelector(".app-confirm-icon i").className = primary ? "bi bi-arrow-right-circle" : "bi bi-exclamation-triangle";
+      modal.show();
+    });
+    element.addEventListener("shown.bs.modal", function () { action.focus(); });
+    element.addEventListener("hidden.bs.modal", function () { pending = null; });
+    action.addEventListener("click", function () {
+      if (!pending) return;
+      var form = pending.form, submitter = pending.submitter;
+      form.dataset.confirmed = "1";
+      modal.hide();
+      form.requestSubmit(submitter || undefined);
+    });
+  })();
+</script>
+{% endif %}
+{% block scripts %}{% endblock %}
 </body>
 </html>

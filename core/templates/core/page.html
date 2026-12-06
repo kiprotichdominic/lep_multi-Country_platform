@@ -1,0 +1,44 @@
+{% extends "core/base.html" %}
+{% comment %}
+Signed-in page with the shared header: breadcrumbs (a "Back" link on phones),
+title, optional subtitle and action buttons. Pages fill these blocks:
+  page_title, page_subtitle (optional), page_actions (optional), body.
+Breadcrumbs come from the view as `breadcrumbs` [(label, url), ...] with the
+current page last, plus `back_url` (see core.views._breadcrumbs).
+{% endcomment %}
+{% block content %}
+<div class="app-page-header mb-4">
+  {% if breadcrumbs %}
+  <nav aria-label="Back" class="d-sm-none">
+    <a class="app-crumb d-inline-flex align-items-center" href="{{ back_url }}">
+      <i class="bi bi-chevron-left me-1" aria-hidden="true"></i>Back
+    </a>
+  </nav>
+  <nav aria-label="Breadcrumb" class="d-none d-sm-flex">
+    <ol class="list-unstyled d-flex align-items-center gap-3 mb-0">
+      {% for label, url in breadcrumbs %}
+      <li class="d-flex align-items-center gap-3 min-w-0">
+        {% if not forloop.first %}<i class="bi bi-chevron-right app-crumb-sep" aria-hidden="true"></i>{% endif %}
+        {% if forloop.last %}
+        <span class="app-crumb text-truncate" aria-current="page">{{ label }}</span>
+        {% else %}
+        <a class="app-crumb text-truncate" href="{{ url }}">{{ label }}</a>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </nav>
+  {% endif %}
+
+  <div class="d-md-flex align-items-md-center justify-content-md-between{% if breadcrumbs %} mt-2{% endif %}">
+    <div class="flex-grow-1 min-w-0">
+      <h1 class="app-heading">{% block page_title %}{% endblock %}</h1>
+      {% block page_subtitle %}{% endblock %}
+    </div>
+    <div class="d-flex flex-wrap flex-shrink-0 gap-2 mt-3 mt-md-0 ms-md-3">
+      {% block page_actions %}{% endblock %}
+    </div>
+  </div>
+</div>
+{% block body %}{% endblock %}
+{% endblock %}

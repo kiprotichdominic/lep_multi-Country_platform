@@ -2,12 +2,37 @@
 
 | | |
 |---|---|
-| **Status** | Design. This document will be updated as screens are built. |
+| **Status** | **Built** (stage 14). Differences from the original design are listed in §0. |
 | **UI stack** | Server-rendered Django templates with Bootstrap 5.3.3 (as in the starter). No SPA and no JS build step. |
 | **Related** | [PRD.md](PRD.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [API.md](API.md) |
 | **AI assistance** | First draft written with AI assistance (Claude), working from the author's requirements and design decisions. The author owns and maintains the content. |
 
 The UI is not graded heavily. It exists to show the backend behaviour working: role-aware dashboards, country isolation, validation driven by each country's configuration, and the status workflow. Every screen is backed by the same services and country scoping as the API.
+
+## 0. As built (`core/views.py`, `core/templates/`)
+
+| Screen | URL | Built on |
+|---|---|---|
+| S2 Consolidated dashboard | `/` (LEP Admin) | `dashboards.services.consolidated_stats`, the same figures as `GET /api/v1/dashboard/` |
+| S3 Country dashboard | `/` (country users), `/countries/<id>/` | `country_stats`. Every count links to the filtered records list. |
+| S4 Records list | `/records/` | `for_user()`, plus the **API's own `RecordFilter`**, so filters behave identically. Paginated at 25. |
+| S5 New record | `/records/new/` | `records.services.create_record`. The country's extra fields are typed inputs (`records/extra_fields.py`). |
+| S6 Record detail | `/records/<uuid>/` | `allowed_transitions_for` shows one button per allowed move, and `change_status` applies it |
+| S7 Users | `/users/` | `User.objects.for_user()`. Country Officers get 403. |
+| S8 Errors | — | `403.html`, `404.html`, `429.html` |
+
+**Differences from the wireframes:**
+- **LEP Admins pick the country on the new-record form itself.** The form's districts, programmes and extra fields depend on it, so changing it reloads the form for that country, keeping the reference and date already typed. It starts on the country they used last. Country users have no picker; the form is fixed to their own country.
+- **Status changes are buttons for the allowed moves only**, rather than a dropdown.
+- **The beneficiary reference is optional** and generated when left blank.
+- **Users are added and edited in the app** (`/users/new/`, `/users/<id>/edit/`), with deactivate/reactivate on the user's page. Country Admins manage Country Admins and Officers of their own country only. Nobody changes their own role or country, deactivates themselves, or edits an account with more admin-console access than their own. Staff, superuser and group flags stay in the admin console.
+- **Dashboards follow a card-based admin style**, with:
+  - KPI cards with mini charts and a ↑/↓ % against the previous 30 days
+  - a monthly registrations chart with 3 / 6 / 12-month ranges
+  - a status bar chart and an active-share ring
+  - a latest-registrations table
+- **Charts use ApexCharts.** Their data is embedded in the page with `json_script` and computed by the same dashboard service as the API.
+- **Brand palette:** teal `#0b7a6b`, forest `#123d2f`, lime `#8cc63f`, orange `#f0932b`, earth `#2e2419`, mint `#eef6ec`.
 
 ## 1. Screen inventory
 
@@ -17,12 +42,12 @@ The UI is not graded heavily. It exists to show the backend behaviour working: r
 | S2 | Consolidated dashboard | `/` | ✅ | — | — |
 | S3 | Country dashboard | `/` (country users) or `/countries/<id>/` (LEP) | ✅ any | ✅ own | ✅ own |
 | S4 | Records list | `/records/` | ✅ all | ✅ own | ✅ own |
-| S5 | New record | `/records/new/` | ✅ chooses country | ✅ own (fixed) | ✅ own (fixed) |
+| S5 | New record | `/records/new/` | ✅ picks country on the form | ✅ own (fixed) | ✅ own (fixed) |
 | S6 | Record detail and status change | `/records/<public_id>/` | ✅ | ✅ | ✅ |
 | S7 | Users list | `/users/` | ✅ all | ✅ own | — (hidden; 403 if opened directly) |
 | S8 | Error pages | 403 / 404 / 429 | ✅ | ✅ | ✅ |
 | — | Admin (Django admin) | `/admin/` | ✅ configuration | — | — |
-| — | API docs (Swagger) | `/api/v1/docs/` | ✅ | ✅ | ✅ |
+| — | API docs (Swagger) | `/api/v1/docs/` | ✅ | — (hidden; 403 if opened directly) | — (hidden; 403 if opened directly) |
 
 ## 2. Navigation by role
 
@@ -52,8 +77,9 @@ Navbar items per role:
 | Records | ✅ | ✅ | ✅ |
 | Users | ✅ | ✅ | ❌ |
 | Admin | ✅ | ❌ | ❌ |
-| API docs | ✅ | ✅ | ✅ |
-| Country badge (top right) | `HQ (all countries)` | e.g. `Essos` | e.g. `Essos` |
+| API docs | ✅ | ❌ | ❌ |
+| Country badge (top right) | ❌ (scope shown by the dashboard country switcher) | e.g. `Essos` | e.g. `Essos` |
+| Log out (sidebar bottom and user menu) | ✅ | ✅ | ✅ |
 
 ## 3. Key user flows
 
@@ -147,7 +173,7 @@ All figures come from the aggregation service, so none are hardcoded. Each numbe
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ LEP Platform   Dashboard  Records  Users  API docs        [Essos] ▾ │
+│ LEP Platform   Dashboard  Records  Users                  [Essos] ▾ │
 ├──────────────────────────────────────────────────────────────────────┤
 │ Essos                                      Currency: ESD · UTC+3     │
 │                                                                      │
@@ -173,7 +199,7 @@ LEP Admins also see a "← Back to consolidated" link and a selector to switch c
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ LEP Platform   Dashboard  Records  Users  API docs        [Essos] ▾ │
+│ LEP Platform   Dashboard  Records  Users                  [Essos] ▾ │
 ├──────────────────────────────────────────────────────────────────────┤
 │ Records (85)                                       [ + New record ] │
 │                                                                      │
@@ -258,7 +284,7 @@ Only the transitions this country allows are shown as buttons. The server checks
 │ │ essos_admin    │ Country Admin    │ Essos    │   ✓    │            │
 │ │ essos_officer  │ Country Officer  │ Essos    │   ✓    │            │
 │ └────────────────┴──────────────────┴──────────┴────────┘            │
-│ Read-only in the prototype; user management is done in Django admin. │
+│ Add user and Edit open in-app forms (role-limited; see S7 notes).    │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 

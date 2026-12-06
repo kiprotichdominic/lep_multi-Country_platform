@@ -1,0 +1,97 @@
+{% extends "core/page.html" %}
+{% load core_extras %}
+{% block title %}{{ record.beneficiary_reference }}{% endblock %}
+{% block page_title %}{{ record.beneficiary_reference }}{% endblock %}
+{% block page_subtitle %}
+<p class="app-page-subtitle d-flex flex-wrap align-items-center gap-2">
+  <span class="badge rounded-pill text-bg-{{ record.status|status_badge }}">{{ record.status|status_label }}</span>
+  <span><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>{{ record.district.name }}, {{ record.country.name }}</span>
+  <span aria-hidden="true">·</span><span><i class="bi bi-briefcase me-1" aria-hidden="true"></i>{{ record.program.name }}</span>
+  <span aria-hidden="true">·</span><span><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>Registered {{ record.registration_date|date:"j M Y" }}</span>
+</p>
+{% endblock %}
+{% block page_actions %}<a class="btn btn-outline-secondary btn-sm px-3 py-2 app-btn-light d-none d-sm-inline-block" href="{{ back_url }}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to {{ record.country.name }} records</a>{% endblock %}
+{% block body %}
+
+<div class="row g-3">
+  <div class="col-xl-8 d-flex flex-column gap-3">
+    <div class="card app-card"><div class="card-body p-4">
+      <h2 class="app-card-title mb-3">Beneficiary</h2>
+      <dl class="row g-3 mb-0 app-fields">
+        <div class="col-sm-6 col-lg-4"><dt>Reference</dt><dd>{{ record.beneficiary_reference }}</dd></div>
+        <div class="col-sm-6 col-lg-4"><dt>Country</dt><dd>{{ record.country.name }}</dd></div>
+        <div class="col-sm-6 col-lg-4"><dt>District</dt><dd>{{ record.district.name }}</dd></div>
+        <div class="col-sm-6 col-lg-4"><dt>Program</dt><dd>{{ record.program.name }}</dd></div>
+        <div class="col-sm-6 col-lg-4"><dt>Registration date</dt><dd>{{ record.registration_date|date:"j M Y" }}</dd></div>
+        <div class="col-sm-6 col-lg-4"><dt>Status</dt><dd>{{ record.status|status_label }}</dd></div>
+      </dl>
+    </div></div>
+
+    <div class="card app-card"><div class="card-body p-4">
+      <h2 class="app-card-title mb-1">{{ record.country.name }} fields</h2>
+      <p class="small text-body-secondary mb-3">Extra information {{ record.country.name }} collects on every record.</p>
+      {% if extra %}
+      <dl class="row g-3 mb-0 app-fields">
+        {% for label, value in extra %}
+          <div class="col-sm-6 col-lg-4"><dt>{{ label }}</dt>
+            <dd>{% if value is None or value == "" %}<span class="text-body-secondary">Not provided</span>{% elif value is True %}Yes{% elif value is False %}No{% else %}{{ value }}{% endif %}</dd></div>
+        {% endfor %}
+      </dl>
+      {% else %}
+        <p class="small text-body-secondary mb-0">{{ record.country.name }} doesn't collect extra fields.</p>
+      {% endif %}
+    </div></div>
+  </div>
+
+  <div class="col-xl-4 d-flex flex-column gap-3">
+    <div class="card app-card"><div class="card-body p-4">
+      <h2 class="app-card-title mb-3">Workflow</h2>
+      <ol class="app-steps" aria-label="{{ record.country.name }} workflow">
+        {% for step in steps %}
+          <li class="app-step app-step-{{ step.state }}" {% if step.state == 'current' %}aria-current="step"{% endif %}>
+            <span class="app-step-dot" aria-hidden="true">{% if step.state == 'current' %}<i class="bi bi-check-lg"></i>{% endif %}</span>
+            <span>{{ step.status|status_label }}</span>
+            {% if step.state == 'current' %}<span class="badge rounded-pill text-bg-light border ms-auto">Current</span>
+            {% elif step.state == 'next' %}<span class="small text-body-secondary ms-auto">Next step</span>
+            {% elif step.final %}<span class="small text-body-secondary ms-auto">Final</span>{% endif %}
+          </li>
+        {% endfor %}
+      </ol>
+
+      {% if allowed %}
+        <form method="post" class="d-grid gap-2 mt-3">
+          {% csrf_token %}
+          {% for status in forward %}
+            <button class="btn btn-primary" name="status" value="{{ status }}" type="submit"
+              data-confirm-title="Move {{ record.beneficiary_reference }} to {{ status|status_label|lower }}?"
+              data-confirm="{% if status in final_statuses %}{{ status|status_label }} is a final status: the record can't be moved again afterwards.{% else %}Its status changes from {{ record.status|status_label|lower }} to {{ status|status_label|lower }}.{% endif %}"
+              data-confirm-action="Move to {{ status|status_label|lower }}"{% if status not in final_statuses %}
+              data-confirm-tone="primary"{% endif %}>
+              <i class="bi bi-arrow-right-circle me-1" aria-hidden="true"></i>Move to {{ status|status_label|lower }}</button>
+          {% endfor %}
+          {% if can_reject %}
+            <button class="btn btn-outline-danger" name="status" value="rejected" type="submit"
+              data-confirm-title="Reject {{ record.beneficiary_reference }}?"
+              data-confirm="Rejected is a final status: the record can't be moved again afterwards."
+              data-confirm-action="Reject record">
+              <i class="bi bi-x-circle me-1" aria-hidden="true"></i>Reject</button>
+          {% endif %}
+        </form>
+        <p class="small text-body-secondary mt-2 mb-0">Only the moves {{ record.country.name }}'s workflow allows from here are shown.</p>
+      {% else %}
+        <p class="small text-body-secondary mt-3 mb-0"><i class="bi bi-lock me-1" aria-hidden="true"></i>This is a final status. No further changes are available.</p>
+      {% endif %}
+    </div></div>
+
+    <div class="card app-card"><div class="card-body p-4">
+      <h2 class="app-card-title mb-3">Record information</h2>
+      <dl class="mb-0 app-fields app-fields-stacked">
+        <div><dt>Record ID</dt><dd><code class="small text-break">{{ record.public_id }}</code></dd></div>
+        <div><dt>Created by</dt><dd>{{ record.created_by.username }} · {{ record.created_at|date:"j M Y, H:i" }}</dd></div>
+        <div><dt>Last updated</dt><dd>{{ record.updated_at|date:"j M Y, H:i" }}</dd></div>
+        <div><dt>Rules version</dt><dd>v{{ record.rules_version }} of {{ record.country.name }}'s configuration</dd></div>
+      </dl>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% load core_extras %}
+{# Three KPI cards: total, active, last 30 days. Expects beneficiaries, active, recent, recent_change, active_share. #}
+<div class="row g-3 mb-3">
+  <div class="col-md-4">
+    <div class="card app-card h-100"><div class="card-body">
+      <div class="d-flex justify-content-between align-items-baseline">
+        <h2 class="app-card-title">Beneficiaries</h2>
+      </div>
+      <div class="row align-items-end g-0 mt-2">
+        <div class="col-6">
+          <div class="app-kpi">{{ beneficiaries }}</div>
+          <div class="small text-body-secondary">registered in total</div>
+        </div>
+        <div class="col-6"><div data-spark="beneficiaries" data-spark-name="Total registered" role="img" aria-label="Cumulative registrations over the last 12 months"></div></div>
+      </div>
+    </div></div>
+  </div>
+  <div class="col-md-4">
+    <div class="card app-card h-100"><div class="card-body">
+      <h2 class="app-card-title">Active</h2>
+      <div class="row align-items-end g-0 mt-2">
+        <div class="col-6">
+          <div class="app-kpi">{{ active }}</div>
+          <div class="small text-body-secondary">{{ active_share }}% still in the programme</div>
+        </div>
+        <div class="col-6 d-flex justify-content-end">
+          <div class="app-progress" role="progressbar" aria-label="Active share" aria-valuenow="{{ active_share }}" aria-valuemin="0" aria-valuemax="100">
+            <div class="app-progress-bar" style="width: {{ active_share }}%"></div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+  <div class="col-md-4">
+    <div class="card app-card h-100"><div class="card-body">
+      <h2 class="app-card-title">Registered · last 30 days</h2>
+      <div class="row align-items-end g-0 mt-2">
+        <div class="col-6">
+          <div class="app-kpi">{{ recent }}</div>
+          <div class="small">
+            {% if recent_change is None %}<span class="text-body-secondary">no previous period</span>
+            {% elif recent_change >= 0 %}<span class="text-success"><i class="bi bi-arrow-up-short" aria-hidden="true"></i>{{ recent_change }}%</span> <span class="text-body-secondary">vs previous 30 days</span>
+            {% else %}<span class="text-danger"><i class="bi bi-arrow-down-short" aria-hidden="true"></i>{{ recent_change|absolute }}%</span> <span class="text-body-secondary">vs previous 30 days</span>{% endif %}
+          </div>
+        </div>
+        <div class="col-6"><div data-spark="recent" data-spark-type="bar" data-spark-name="Registrations" role="img" aria-label="Registrations per month over the last 12 months"></div></div>
+      </div>
+    </div></div>
+  </div>
+</div>

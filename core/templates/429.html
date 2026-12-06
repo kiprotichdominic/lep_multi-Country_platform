@@ -1,8 +1,12 @@
 {% extends "core/base.html" %}
 {% block title %}Too many attempts{% endblock %}
 {% block content %}
-<div class="alert alert-warning" role="alert">
-  <h1 class="h4">Too many attempts</h1>
-  <p class="mb-0">Please wait {{ retry_after }} seconds before trying again.</p>
-</div>
+<section class="d-flex flex-column align-items-center justify-content-center{% if not request.user.is_authenticated %} min-vh-100 px-4 py-5{% endif %}">
+  <div class="card w-100 border-0 shadow-sm rounded-3" style="max-width: 28rem;">
+    <div class="card-body p-4 p-sm-5">
+      <h1 class="h4 fw-bold"><i class="bi bi-hourglass-split me-2 text-warning" aria-hidden="true"></i>Too many attempts</h1>
+      <p class="mb-0">Please wait {{ retry_after }} seconds before trying again.</p>
+    </div>
+  </div>
+</section>
 {% endblock %}

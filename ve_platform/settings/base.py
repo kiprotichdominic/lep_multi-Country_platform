@@ -81,6 +81,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "core.context_processors.navigation",
             ],
         },
     },
@@ -210,8 +211,9 @@ SPECTACULAR_SETTINGS = {
     ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
-    # Only authenticated users can read the schema; dev.py opens it for convenience.
-    "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAuthenticated"],
+    # Only LEP Administrators can read the schema and docs: "Try it out" acts on
+    # live data, so it isn't for every signed-in user. dev.py opens it for convenience.
+    "SERVE_PERMISSIONS": ["api.v1.permissions.IsLEPAdmin"],
 }
 
 # --- CORS -----------------------------------------------------------------------------

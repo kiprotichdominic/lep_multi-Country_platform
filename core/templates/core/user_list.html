@@ -1,0 +1,63 @@
+{% extends "core/page.html" %}
+{% block title %}Users{% endblock %}
+{% block page_title %}Users{% endblock %}
+{% block page_subtitle %}
+<p class="app-page-subtitle">
+  {% if show_country %}Every account on the platform{% else %}Accounts in {{ request.user.country.name }}{% endif %},
+  with their role and country. {{ page.paginator.count }} in total.
+</p>
+{% endblock %}
+{% block page_actions %}<a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'user_create' %}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add user</a>{% endblock %}
+{% block body %}
+<form method="get" class="row g-2 align-items-center justify-content-end" role="search" aria-label="Filter users">
+  <div class="col-sm-6 col-lg-4 col-xl-3">
+    <div class="position-relative">
+      <i class="bi bi-search app-input-icon" aria-hidden="true"></i>
+      <input class="form-control ps-5" name="search" placeholder="Username contains" value="{{ filters.search }}" aria-label="Search users">
+    </div>
+  </div>
+  <div class="col-auto">
+    <select class="form-select" name="role" aria-label="Role"><option value="">All roles</option>
+      {% for value, label in roles %}<option value="{{ value }}" {% if filters.role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <button class="btn btn-outline-secondary app-btn-light app-btn-control" type="submit">Filter</button>
+  </div>
+</form>
+
+<div class="app-table-wrap mt-4">
+  <table class="app-table">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col">Username</th>
+        <th scope="col">Email</th>
+        <th scope="col">Role</th>
+        {% if show_country %}<th scope="col">Country</th>{% endif %}
+        <th scope="col">Status</th>
+        <th scope="col" class="text-end app-col-actions">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for u in page %}
+      <tr>
+        <td class="app-cell-primary"><a href="{% url 'user_detail' u.pk %}">{{ u.get_full_name|default:u.username }}</a></td>
+        <td>{{ u.username }}</td>
+        <td>{{ u.email|default:"-" }}</td>
+        <td>{{ u.get_role_display }}</td>
+        {% if show_country %}<td>{{ u.country.name|default:"HQ" }}</td>{% endif %}
+        <td>{% if u.is_active %}<span class="badge rounded-pill text-bg-success">Active</span>{% else %}<span class="badge rounded-pill text-bg-secondary">Inactive</span>{% endif %}</td>
+        <td class="text-end"><div class="app-row-actions">
+          <a class="app-icon-btn" href="{% url 'user_detail' u.pk %}" aria-label="View {{ u.username }}" data-bs-toggle="tooltip" data-bs-title="View {{ u.username }}"><i class="bi bi-eye" aria-hidden="true"></i></a>
+          {% if u.pk in manageable %}<a class="app-icon-btn" href="{% url 'user_edit' u.pk %}" aria-label="Edit {{ u.username }}" data-bs-toggle="tooltip" data-bs-title="Edit {{ u.username }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>{% endif %}
+        </div></td>
+      </tr>
+    {% empty %}
+      <tr><td class="app-empty" colspan="7">No users match.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "core/_pagination.html" %}
+{% endblock %}

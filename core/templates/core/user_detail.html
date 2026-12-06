@@ -1,0 +1,114 @@
+{% extends "core/page.html" %}
+{% load core_extras %}
+{% block title %}{{ account.get_full_name|default:account.username }}{% endblock %}
+{% block page_title %}{{ account.get_full_name|default:account.username }}{% endblock %}
+{% block page_subtitle %}
+<p class="app-page-subtitle d-flex flex-wrap align-items-center gap-2">
+  {% if account.is_active %}<span class="badge rounded-pill text-bg-success">Active</span>{% else %}<span class="badge rounded-pill text-bg-secondary">Inactive</span>{% endif %}
+  <span><i class="bi bi-person-badge me-1" aria-hidden="true"></i>{{ account.get_role_display }}</span>
+  <span aria-hidden="true">·</span><span><i class="bi bi-globe2 me-1" aria-hidden="true"></i>{{ account.country.name|default:"HQ · all countries" }}</span>
+  <span aria-hidden="true">·</span><span><i class="bi bi-folder2 me-1" aria-hidden="true"></i>{{ record_count }} record{{ record_count|pluralize }} registered</span>
+</p>
+{% endblock %}
+{% block page_actions %}
+<a class="btn btn-outline-secondary btn-sm px-3 py-2 app-btn-light d-none d-sm-inline-block" href="{{ back_url }}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to users</a>
+{% if can_manage %}<a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'user_edit' account.pk %}"><i class="bi bi-pencil me-1" aria-hidden="true"></i>Edit user</a>{% endif %}
+{% endblock %}
+{% block body %}
+{% if not account.is_active %}
+<div class="alert alert-secondary d-flex align-items-center gap-2"><i class="bi bi-pause-circle" aria-hidden="true"></i>This account is deactivated: it cannot sign in, but the records it registered are kept.</div>
+{% endif %}
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <section class="card app-card app-form-card" data-tabs>
+      <div class="app-tabs-header">
+        <ul class="nav app-tabs" role="tablist">
+          <li class="nav-item" role="presentation"><button class="nav-link active" id="tab-details" data-bs-toggle="tab" data-bs-target="#pane-details" type="button" role="tab" aria-controls="pane-details" aria-selected="true"><i class="bi bi-person me-1" aria-hidden="true"></i>Details</button></li>
+          <li class="nav-item" role="presentation"><button class="nav-link" id="tab-access" data-bs-toggle="tab" data-bs-target="#pane-access" type="button" role="tab" aria-controls="pane-access" aria-selected="false"><i class="bi bi-shield-check me-1" aria-hidden="true"></i>Role and access</button></li>
+          <li class="nav-item" role="presentation"><button class="nav-link" id="tab-records" data-bs-toggle="tab" data-bs-target="#pane-records" type="button" role="tab" aria-controls="pane-records" aria-selected="false"><i class="bi bi-folder2 me-1" aria-hidden="true"></i>Records <span class="app-tab-count">{{ record_count }}</span></button></li>
+        </ul>
+      </div>
+      <div class="tab-content">
+        <div class="tab-pane fade show active" id="pane-details" role="tabpanel" aria-labelledby="tab-details" tabindex="0">
+            <dl class="app-kv">
+        <div><dt>Full name</dt><dd>{{ account.get_full_name|default:'<span class="text-body-secondary">Not set</span>' }}</dd></div>
+        <div><dt>First name</dt><dd>{{ account.first_name|default:'<span class="text-body-secondary">Not set</span>' }}</dd></div>
+        <div><dt>Last name</dt><dd>{{ account.last_name|default:'<span class="text-body-secondary">Not set</span>' }}</dd></div>
+        <div><dt>Username</dt><dd><code class="text-body">{{ account.username }}</code></dd></div>
+        <div><dt>Email</dt><dd>{% if account.email %}<a href="mailto:{{ account.email }}">{{ account.email }}</a>{% else %}<span class="text-body-secondary">Not set</span>{% endif %}</dd></div>
+        <div><dt>User ID</dt><dd>{{ account.pk }}</dd></div>
+      </dl>
+    
+        </div>
+        <div class="tab-pane fade" id="pane-access" role="tabpanel" aria-labelledby="tab-access" tabindex="0">
+            <dl class="app-kv">
+        <div><dt>Role</dt><dd>{{ account.get_role_display }}<div class="small text-body-secondary">{{ role_scope }}</div></dd></div>
+        <div><dt>Country</dt><dd>{% if account.country %}{% if show_country %}<a href="{% url 'country_dashboard' account.country.pk %}">{{ account.country.name }}</a>{% else %}{{ account.country.name }}{% endif %} <span class="text-body-secondary">({{ account.country.code }})</span>{% else %}HQ · all countries{% endif %}</dd></div>
+        <div><dt>Status</dt><dd>{% if account.is_active %}<span class="badge rounded-pill text-bg-success">Active</span>{% else %}<span class="badge rounded-pill text-bg-secondary">Inactive</span>{% endif %}</dd></div>
+        <div><dt>Admin console</dt><dd>{% if account.is_superuser %}Full access (superuser){% elif account.is_staff %}Can sign in{% else %}<span class="text-body-secondary">No access</span>{% endif %}</dd></div>
+        <div><dt>Groups</dt><dd>{% for group in groups %}<span class="badge rounded-pill text-bg-light border fw-normal me-1">{{ group }}</span>{% empty %}<span class="text-body-secondary">None</span>{% endfor %}</dd></div>
+      </dl>
+    
+        </div>
+        <div class="tab-pane fade" id="pane-records" role="tabpanel" aria-labelledby="tab-records" tabindex="0">
+          <p class="small text-body-secondary px-4 pt-3 mb-2">{% if record_count %}The {{ recent|length }} most recent of {{ record_count }} record{{ record_count|pluralize }} this user registered.{% else %}This user hasn't registered any records.{% endif %}</p>
+      <div class="table-responsive">
+        <table class="app-table mb-0">
+          <thead><tr><th scope="col">Reference</th>{% if show_country %}<th scope="col">Country</th>{% endif %}<th scope="col">Program</th><th scope="col">Status</th><th scope="col">Registered</th><th scope="col" class="text-end app-col-actions">Actions</th></tr></thead>
+          <tbody>
+          {% for record in recent %}
+            <tr>
+              <td class="app-cell-primary"><a href="{% url 'record_detail' record.public_id %}">{{ record.beneficiary_reference }}</a></td>
+              {% if show_country %}<td>{{ record.country.name }}</td>{% endif %}
+              <td>{{ record.program.name }}</td>
+              <td><span class="badge rounded-pill text-bg-{{ record.status|status_badge }}">{{ record.status|status_label }}</span></td>
+              <td>{{ record.registration_date|date:"Y-m-d" }}</td>
+              <td class="text-end"><a class="app-icon-btn" href="{% url 'record_detail' record.public_id %}" aria-label="View {{ record.beneficiary_reference }}" data-bs-toggle="tooltip" data-bs-title="View {{ record.beneficiary_reference }}"><i class="bi bi-eye" aria-hidden="true"></i></a></td>
+            </tr>
+          {% empty %}
+            <tr><td class="app-empty" colspan="6">No records registered by this user.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="col-xl-4 d-flex flex-column gap-3">
+    <section class="card app-card app-form-card">
+      <div class="app-form-card-header"><h2 class="app-card-title mb-0">Activity</h2></div>
+      <dl class="app-kv app-kv-stacked">
+        <div><dt>Records registered</dt><dd class="fs-5 fw-semibold app-forest">{{ record_count }}</dd></div>
+        <div><dt>By status</dt><dd class="d-flex flex-wrap gap-1">{% for status, count in by_status %}<span class="badge rounded-pill text-bg-{{ status|status_badge }}">{{ status|status_label }} · {{ count }}</span>{% empty %}<span class="text-body-secondary">None yet</span>{% endfor %}</dd></div>
+        <div><dt>Joined</dt><dd>{{ account.date_joined|date:"j M Y, H:i" }} UTC</dd></div>
+        <div><dt>Last sign-in</dt><dd>{% if account.last_login %}{{ account.last_login|date:"j M Y, H:i" }} UTC <div class="small text-body-secondary">{{ account.last_login|timesince }} ago</div>{% else %}<span class="text-body-secondary">Never</span>{% endif %}</dd></div>
+      </dl>
+    </section>
+
+    {% if can_manage and not is_self %}
+    <div class="card app-card{% if account.is_active %} border border-danger-subtle{% endif %}"><div class="card-body p-4">
+      {% if account.is_active %}
+      <h2 class="app-card-title mb-1">Deactivate account</h2>
+      <p class="small text-body-secondary">The person can no longer sign in or use the API. The records they registered are kept, and you can reactivate the account at any time.</p>
+      {% else %}
+      <h2 class="app-card-title mb-1">Reactivate account</h2>
+      <p class="small text-body-secondary">The person can sign in again with their existing password.</p>
+      {% endif %}
+      <form method="post" action="{% url 'user_set_active' account.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="active" value="{% if account.is_active %}0{% else %}1{% endif %}">
+        {% if account.is_active %}<button class="btn btn-outline-danger" type="submit"
+          data-confirm-title="Deactivate {{ account.get_full_name|default:account.username }}?"
+          data-confirm="They can no longer sign in or use the API. Their {{ record_count }} record{{ record_count|pluralize }} and history are kept, and you can reactivate the account later."
+          data-confirm-action="Deactivate">Deactivate account</button>
+        {% else %}<button class="btn btn-outline-secondary app-btn-light" type="submit">Reactivate account</button>{% endif %}
+      </form>
+    </div></div>
+    {% endif %}
+    {% if admin_console %}<p class="small text-body-secondary mb-0">Staff access, superuser and groups are managed in the <a href="{% url 'admin:accounts_user_change' account.pk %}" target="_blank" rel="noopener">admin console</a>.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

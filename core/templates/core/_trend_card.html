@@ -1,0 +1,14 @@
+<div class="card app-card h-100"><div class="card-body">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+    <div>
+      <h2 class="app-card-title">Registrations</h2>
+      <p class="small text-body-secondary mb-0">New beneficiary registrations per month{% if per_country %}, by country{% endif %}.</p>
+    </div>
+    <div class="btn-group btn-group-sm" role="group" aria-label="Time range">
+      <button type="button" class="btn btn-outline-primary" data-range="3" aria-pressed="false">3 months</button>
+      <button type="button" class="btn btn-outline-primary" data-range="6" aria-pressed="false">6 months</button>
+      <button type="button" class="btn btn-outline-primary active" data-range="12" aria-pressed="true">12 months</button>
+    </div>
+  </div>
+  <div id="trendChart" role="img" aria-label="Line chart of registrations per month"></div>
+</div></div>

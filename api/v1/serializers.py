@@ -282,7 +282,11 @@ class CountryTotalsSerializer(serializers.Serializer):
     is_active = serializers.BooleanField()
     beneficiaries = serializers.IntegerField()
     active = serializers.IntegerField()
+    registered_last_30_days = serializers.IntegerField()
     by_status = StatusCountsField()
+    trend = serializers.ListField(
+        child=serializers.IntegerField(), help_text="Registrations per month (see trend.months)."
+    )
 
 
 class WindowSerializer(serializers.Serializer):
@@ -290,11 +294,22 @@ class WindowSerializer(serializers.Serializer):
     registered_to = serializers.DateField(allow_null=True)
 
 
+class ConsolidatedTrendSerializer(serializers.Serializer):
+    months = serializers.ListField(child=serializers.CharField(), help_text="YYYY-MM, oldest first")
+    total = serializers.ListField(child=serializers.IntegerField())
+
+
+class CountryTrendSerializer(serializers.Serializer):
+    months = serializers.ListField(child=serializers.CharField(), help_text="YYYY-MM, oldest first")
+    counts = serializers.ListField(child=serializers.IntegerField())
+
+
 class ConsolidatedDashboardSerializer(serializers.Serializer):
     generated_at = serializers.DateTimeField()
     window = WindowSerializer()
     totals = serializers.DictField(child=serializers.IntegerField())
     by_status = StatusCountsField()
+    trend = ConsolidatedTrendSerializer()
     countries = CountryTotalsSerializer(many=True)
 
 
@@ -311,6 +326,8 @@ class CountryDashboardSerializer(serializers.Serializer):
     beneficiaries = serializers.IntegerField()
     active = serializers.IntegerField()
     registered_last_30_days = serializers.IntegerField()
+    registered_previous_30_days = serializers.IntegerField()
     by_status = StatusCountsField()
+    trend = CountryTrendSerializer()
     by_program = BreakdownRowSerializer(many=True)
     by_district = BreakdownRowSerializer(many=True)

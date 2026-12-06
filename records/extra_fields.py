@@ -20,7 +20,7 @@ from countries.rules import CountryRules, ExtraFieldSpec
 
 PREFIX = "extra__"
 
-YES_NO_CHOICES = [("", "—"), ("true", "Yes"), ("false", "No")]
+YES_NO_CHOICES = [("", "Choose yes or no"), ("true", "Yes"), ("false", "No")]
 
 
 def field_name(name: str) -> str:
@@ -33,12 +33,12 @@ def form_fields_for(rules: CountryRules) -> dict[str, forms.Field]:
 
 
 def _form_field(spec: ExtraFieldSpec) -> forms.Field:
-    common = {
-        "required": spec.required,
-        "label": spec.label or spec.name.replace("_", " ").capitalize(),
-    }
+    label = spec.label or spec.name.replace("_", " ").capitalize()
+    common = {"required": spec.required, "label": label}
     if spec.type == "integer":
-        return forms.IntegerField(min_value=spec.min, max_value=spec.max, **common)
+        field = forms.IntegerField(min_value=spec.min, max_value=spec.max, **common)
+        field.widget.attrs["placeholder"] = _number_hint(spec)
+        return field
     if spec.type == "boolean":
         # A plain checkbox cannot tell "No" from "not answered", so use Yes/No.
         return forms.TypedChoiceField(
@@ -48,10 +48,24 @@ def _form_field(spec: ExtraFieldSpec) -> forms.Field:
             **common,
         )
     if spec.type == "date":
+        # Native date inputs show their own format hint; placeholders are ignored.
         return forms.DateField(widget=forms.DateInput(attrs={"type": "date"}), **common)
     if spec.choices:
-        return forms.ChoiceField(choices=[("", "—"), *[(c, c) for c in spec.choices]], **common)
-    return forms.CharField(max_length=spec.max_length, **common)
+        choose = ("", f"Choose {label.lower()}")
+        return forms.ChoiceField(choices=[choose, *[(c, c) for c in spec.choices]], **common)
+    field = forms.CharField(max_length=spec.max_length, **common)
+    field.widget.attrs["placeholder"] = f"Enter {label.lower()}"
+    return field
+
+
+def _number_hint(spec: ExtraFieldSpec) -> str:
+    if spec.min is not None and spec.max is not None:
+        return f"{spec.min}–{spec.max}"
+    if spec.min is not None:
+        return f"{spec.min} or more"
+    if spec.max is not None:
+        return f"Up to {spec.max}"
+    return "Enter a number"
 
 
 def initial_values(extra_data: dict[str, Any] | None) -> dict[str, Any]:

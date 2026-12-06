@@ -58,7 +58,8 @@ class TestConsolidated:
     def test_totals_are_counted_per_country_from_records(self, world):
         stats = consolidated_stats(LEPAdminFactory())
 
-        assert stats["totals"] == {"countries": 3, "beneficiaries": 7, "active": 5}
+        totals = stats["totals"]
+        assert (totals["countries"], totals["beneficiaries"], totals["active"]) == (3, 7, 5)
         by_code = {row["code"]: row for row in stats["countries"]}
         assert {code: row["beneficiaries"] for code, row in by_code.items()} == {
             "ESS": 3,
@@ -108,7 +109,7 @@ class TestConsolidated:
         OperationalRecordFactory.create_batch(20, country=world["WES"])
         admin = LEPAdminFactory()
 
-        with django_assert_num_queries(2):  # countries+configuration, one GROUP BY
+        with django_assert_num_queries(3):  # countries+configuration, status GROUP BY, months
             consolidated_stats(admin)
 
 
@@ -159,7 +160,8 @@ class TestCountry:
         admin = LEPAdminFactory()
         essos = type(world["ESS"]).objects.select_related("configuration").get(pk=world["ESS"].pk)
 
-        with django_assert_num_queries(4):  # statuses, programs, districts, last 30 days
+        # statuses, programs, districts, recent/previous 30 days, months
+        with django_assert_num_queries(5):
             country_stats(admin, essos)
 
 
@@ -175,3 +177,62 @@ def test_demo_data_produces_the_illustrative_figures_without_hardcoding():
     }
     assert stats["totals"]["beneficiaries"] == 300
     assert sum(stats["by_status"].values()) == 300
+
+
+class TestTrends:
+    def test_month_starts_cover_twelve_months_ending_this_month(self):
+        months = services.month_starts(datetime.date(2026, 3, 15))
+
+        assert len(months) == 12
+        assert months[0] == datetime.date(2025, 4, 1)
+        assert months[-1] == datetime.date(2026, 3, 1)
+
+    def test_country_trend_counts_registrations_per_month_zero_filled(self, world):
+        stats = country_stats(LEPAdminFactory(), world["ESS"])
+
+        trend = dict(zip(stats["trend"]["months"], stats["trend"]["counts"], strict=True))
+        assert len(trend) == 12
+        assert trend["2026-12"] == 1  # today
+        assert trend["2026-11"] == 1  # 10 days ago (Nov 26)
+        assert trend["2026-08"] == 1  # 100 days ago (Aug 28)
+        assert sum(trend.values()) == 3
+
+    def test_previous_30_days_supports_a_period_change(self, world):
+        OperationalRecordFactory(
+            country=world["ESS"], registration_date=TODAY - datetime.timedelta(days=45)
+        )
+
+        stats = country_stats(LEPAdminFactory(), world["ESS"])
+
+        assert (stats["registered_last_30_days"], stats["registered_previous_30_days"]) == (2, 1)
+
+    def test_consolidated_trend_has_a_series_per_country_and_a_total(self, world, monkeypatch):
+        monkeypatch.setattr(
+            services.timezone, "now", lambda: datetime.datetime(2026, 12, 6, tzinfo=datetime.UTC)
+        )
+        stats = consolidated_stats(LEPAdminFactory())
+
+        by_code = {row["code"]: row["trend"] for row in stats["countries"]}
+        assert stats["trend"]["months"][-1] == "2026-12"
+        assert by_code["WES"][-1] == 3 and by_code["ESS"][-1] == 1 and by_code["ULT"][-1] == 1
+        assert stats["trend"]["total"][-1] == 5
+        assert stats["totals"]["registered_last_30_days"] == 6
+
+    def test_trend_is_scoped_to_the_users_country(self, world):
+        stats = consolidated_stats(UserFactory(country=world["ESS"]))
+
+        assert [row["code"] for row in stats["countries"]] == ["ESS"]
+        assert sum(stats["trend"]["total"]) == 3
+
+
+class TestLatestRecords:
+    def test_latest_records_are_newest_first_and_scoped(self, world):
+        rows = list(services.latest_records(UserFactory(country=world["ESS"])))
+
+        assert {r.country.code for r in rows} == {"ESS"}
+        assert rows[0].registration_date >= rows[-1].registration_date
+
+    def test_limit_and_country_filter(self, world):
+        rows = list(services.latest_records(LEPAdminFactory(), world["WES"], limit=2))
+
+        assert len(rows) == 2 and {r.country.code for r in rows} == {"WES"}

@@ -5,7 +5,7 @@
 | **Status** | Design-first spec. It will be checked against the implementation and the generated OpenAPI schema. |
 | **Base URL** | `http://localhost:8000/api/v1/` |
 | **Format** | JSON (`Content-Type: application/json`). Dates are ISO 8601. Timestamps are UTC. |
-| **Interactive docs** | Swagger UI at `/api/v1/docs/` · OpenAPI schema at `/api/v1/schema/`. Open in development; outside development, they require login. |
+| **Interactive docs** | Swagger UI at `/api/v1/docs/` · OpenAPI schema at `/api/v1/schema/`. Open in development; outside development, only LEP Administrators can open them (`Try it out` acts on live data). |
 | **Related** | [ARCHITECTURE.md](ARCHITECTURE.md) · [PRD.md](PRD.md) |
 | **AI assistance** | First draft written with AI assistance (Claude), working from the author's requirements and design decisions. The author owns and maintains the content. |
 
@@ -310,7 +310,7 @@ curl http://localhost:8000/api/v1/countries/3/ -H "Authorization: Bearer $TOKEN"
 
 Consolidated statistics across all countries. **LEP Admins only.** Country Admins and Officers get `403`: *"Only LEP Administrators can access this."*
 
-**Every figure is computed from the records when the request is made.** Nothing is stored or hardcoded, so a new record changes the totals on the next request. The response always takes **2 database queries**, however many records exist.
+**Every figure is computed from the records when the request is made.** Nothing is stored or hardcoded, so a new record changes the totals on the next request. The response always takes **3 database queries**, however many records exist.
 
 | Query param | Type | Description |
 |---|---|---|
@@ -325,14 +325,20 @@ curl http://localhost:8000/api/v1/dashboard/ -H "Authorization: Bearer $TOKEN"
 {
   "generated_at": "2026-12-06T07:42:10Z",
   "window": {"registered_from": null, "registered_to": null},
-  "totals": {"countries": 3, "beneficiaries": 300, "active": 266},
+  "totals": {"countries": 3, "beneficiaries": 300, "active": 266,
+             "registered_last_30_days": 30, "registered_previous_30_days": 25},
   "by_status": {
     "registered": 54, "pending_review": 10, "verified": 78,
     "enrolled": 124, "exited": 15, "rejected": 19
   },
+  "trend": {
+    "months": ["2026-01", "2026-02", "…", "2026-12"],
+    "total":  [26, 21, "…", 7]
+  },
   "countries": [
     {"id": 2, "code": "ESS", "name": "Essos", "is_active": true,
-     "beneficiaries": 85, "active": 77,
+     "beneficiaries": 85, "active": 77, "registered_last_30_days": 9,
+     "trend": [10, 7, "…", 2],
      "by_status": {"registered": 15, "verified": 19, "enrolled": 43, "exited": 3, "rejected": 5}},
     {"id": 3, "code": "ULT", "name": "Ulthos", "is_active": true,
      "beneficiaries": 95, "active": 85,
@@ -347,13 +353,15 @@ curl http://localhost:8000/api/v1/dashboard/ -H "Authorization: Bearer $TOKEN"
 **What the figures mean:**
 - **`beneficiaries`:** records registered, within the window if one is given.
 - **`active`:** beneficiaries **not** in a final status of their country's workflow, i.e. a status with no next step, such as `exited` or `rejected`. It's derived from each workflow, not a hardcoded list.
+- **`trend`:** registrations per calendar month for the **last 12 months**, oldest first and zero-filled. There's an overall `total` series and one series per country (`countries[].trend`).
+- **`registered_last_30_days` / `registered_previous_30_days`:** the 30 days up to today and the 30 days before, for a period-on-period change. The HQ view uses UTC dates.
 - **`by_status`:** every status in the relevant workflows, **with 0 when nothing has it**, so the shape is stable.
   - In the overall totals, statuses are merged in workflow order (`pending_review` sits between `registered` and `verified`).
   - Each country lists only its own workflow's statuses. Westeros has no `pending_review`.
 
 ### 6.4 `GET /api/v1/countries/{id}/dashboard/`
 
-Operational statistics for one country. **Available to anyone who may see that country:** its own Country Admin and Officers, and LEP Admins. Another country's ID returns `404`, identical to a missing ID. The window parameters are the same as above. The response always takes **4 database queries**.
+Operational statistics for one country. **Available to anyone who may see that country:** its own Country Admin and Officers, and LEP Admins. Another country's ID returns `404`, identical to a missing ID. The window parameters are the same as above. The response always takes **5 database queries**.
 
 ```bash
 curl http://localhost:8000/api/v1/countries/2/dashboard/ -H "Authorization: Bearer $TOKEN"
@@ -368,7 +376,9 @@ curl http://localhost:8000/api/v1/countries/2/dashboard/ -H "Authorization: Bear
   "beneficiaries": 85,
   "active": 77,
   "registered_last_30_days": 4,
+  "registered_previous_30_days": 6,
   "by_status": {"registered": 15, "verified": 19, "enrolled": 43, "exited": 3, "rejected": 5},
+  "trend": {"months": ["2026-01", "…", "2026-12"], "counts": [10, "…", 2]},
   "by_program": [
     {"code": "LIVE", "name": "Livelihoods",    "count": 32},
     {"code": "FEED", "name": "School Feeding", "count": 32},
@@ -582,7 +592,7 @@ curl "http://localhost:8000/api/v1/users/?role=COUNTRY_OFFICER" -H "Authorizatio
 ```
 
 - **Fields never returned:** `password`, `is_superuser`, `is_staff`, `user_permissions`, `groups`, `last_login`, `date_joined`.
-- **Read-only:** `POST`, `PUT`, `PATCH` and `DELETE` return `405`. Accounts are managed by LEP Admins in the admin console.
+- **Read-only:** `POST`, `PUT`, `PATCH` and `DELETE` return `405`. Accounts are managed in the web UI (`/users/`) by LEP Admins and Country Admins.
 - **The list always takes 2 database queries.**
 
 ### 6.9 `GET /health/`

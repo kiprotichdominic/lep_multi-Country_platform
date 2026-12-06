@@ -1,0 +1,5 @@
+{% extends "core/base.html" %}
+{% block title %}Not found{% endblock %}
+{% block content %}
+{% include "core/_error_state.html" with icon="compass" code="404" title="Not found" message="We couldn't find that page or record." %}
+{% endblock %}
