@@ -1084,15 +1084,19 @@ class TestConfirmations:
         assert 'data-confirm-title="Deactivate Essos?"' in text
         assert 'id="confirmModal"' in text
 
-    def test_rejecting_a_record_asks_first_but_ordinary_moves_do_not(self, client, world):
+    def test_every_workflow_action_asks_first(self, client, world):
         record = OperationalRecord.objects.filter(country=world["WES"]).first()
 
         text = page_text(
             login(client, LEPAdminFactory()).get(reverse("record_detail", args=[record.public_id]))
         )
 
-        assert f'data-confirm-title="Reject {record.beneficiary_reference}?"' in text
-        assert f"Move {record.beneficiary_reference} to verified?" not in text
+        ref = record.beneficiary_reference
+        assert f'data-confirm-title="Reject {ref}?"' in text
+        assert f'data-confirm-title="Move {ref} to verified?"' in text
+        # An ordinary move is not styled as destructive; Reject is.
+        assert 'data-confirm-tone="primary"' in text
+        assert text.count('name="status"') == text.count("data-confirm-title=")
 
     def test_edit_form_knows_the_saved_workflow_when_records_exist(self, client, world):
         text = page_text(

@@ -417,6 +417,7 @@ textarea.form-control:not(.app-outlined *) { font-size: .875rem; border-color: v
   width: 2.5rem; height: 2.5rem; border-radius: 50%;
   background: #fee2e2; color: #dc2626; font-size: 1.15rem;
 }
+.is-primary .app-confirm-icon { background: var(--app-mint); color: var(--app-accent); }
 
 /* --- Material-style form controls (static/js/forms.js) ------------------------
    MUI's outlined text field and select, drawn with Bootstrap's form classes.

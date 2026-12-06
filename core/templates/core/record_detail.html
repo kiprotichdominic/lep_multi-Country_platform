@@ -62,10 +62,11 @@
         <form method="post" class="d-grid gap-2 mt-3">
           {% csrf_token %}
           {% for status in forward %}
-            <button class="btn btn-primary" name="status" value="{{ status }}" type="submit"{% if status in final_statuses %}
+            <button class="btn btn-primary" name="status" value="{{ status }}" type="submit"
               data-confirm-title="Move {{ record.beneficiary_reference }} to {{ status|status_label|lower }}?"
-              data-confirm="{{ status|status_label }} is a final status: the record can't be moved again afterwards."
-              data-confirm-action="Move to {{ status|status_label|lower }}"{% endif %}>
+              data-confirm="{% if status in final_statuses %}{{ status|status_label }} is a final status: the record can't be moved again afterwards.{% else %}Its status changes from {{ record.status|status_label|lower }} to {{ status|status_label|lower }}.{% endif %}"
+              data-confirm-action="Move to {{ status|status_label|lower }}"{% if status not in final_statuses %}
+              data-confirm-tone="primary"{% endif %}>
               <i class="bi bi-arrow-right-circle me-1" aria-hidden="true"></i>Move to {{ status|status_label|lower }}</button>
           {% endfor %}
           {% if can_reject %}

@@ -197,6 +197,12 @@ action goes ahead, as the server still enforces every rule.
       document.getElementById("confirmModalTitle").textContent = source.dataset.confirmTitle || "Are you sure?";
       document.getElementById("confirmModalBody").textContent = message;
       action.textContent = source.dataset.confirmAction || "Confirm";
+      // Destructive by default; data-confirm-tone="primary" for an ordinary step.
+      var primary = source.dataset.confirmTone === "primary";
+      action.classList.toggle("btn-danger", !primary);
+      action.classList.toggle("btn-primary", primary);
+      element.classList.toggle("is-primary", primary);
+      element.querySelector(".app-confirm-icon i").className = primary ? "bi bi-arrow-right-circle" : "bi bi-exclamation-triangle";
       modal.show();
     });
     element.addEventListener("shown.bs.modal", function () { action.focus(); });
