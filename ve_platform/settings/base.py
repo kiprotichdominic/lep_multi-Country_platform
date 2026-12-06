@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "countries",
     "accounts",
     "records",
+    "dashboards",
     "api",
     "core",
 ]

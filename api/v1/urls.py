@@ -23,6 +23,13 @@ urlpatterns = [
     path("auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("auth/token/blacklist/", TokenBlacklistView.as_view(), name="token_blacklist"),
     path("me/", views.MeView.as_view(), name="me"),
+    # Dashboards
+    path("dashboard/", views.ConsolidatedDashboardView.as_view(), name="dashboard"),
+    path(
+        "countries/<int:pk>/dashboard/",
+        views.CountryDashboardView.as_view(),
+        name="country-dashboard",
+    ),
     # OpenAPI schema and interactive docs.
     path("schema/", SpectacularAPIView.as_view(), name="schema"),
     path("docs/", SpectacularSwaggerView.as_view(url_name="api:v1:schema"), name="docs"),

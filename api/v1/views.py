@@ -1,6 +1,8 @@
 from django.core.exceptions import ValidationError
+from django.shortcuts import get_object_or_404
 from django.urls import reverse
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import mixins, status, viewsets
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -9,16 +11,20 @@ from rest_framework.views import APIView
 from accounts.models import User
 from countries.models import Country
 from countries.tenancy import sees_all_countries
+from dashboards.services import consolidated_stats, country_stats
 from records.models import OperationalRecord
 from records.services import change_status, create_record
 
 from .filters import CountryFilter, RecordFilter, UserFilter
 from .mixins import CountryScopedMixin
-from .permissions import IsLEPAdminOrCountryAdmin
+from .permissions import IsLEPAdmin, IsLEPAdminOrCountryAdmin
 from .serializers import (
+    ConsolidatedDashboardSerializer,
+    CountryDashboardSerializer,
     CountryDetailSerializer,
     CountryListSerializer,
     CurrentUserSerializer,
+    DashboardWindowSerializer,
     RecordCreateSerializer,
     RecordDetailSerializer,
     RecordSerializer,
@@ -171,3 +177,52 @@ class UserViewSet(CountryScopedMixin, mixins.ListModelMixin, viewsets.GenericVie
 
     def refine_queryset(self, queryset):
         return queryset.select_related("country").order_by("username")
+
+
+WINDOW_PARAMETERS = [
+    OpenApiParameter("registered_from", OpenApiTypes.DATE, description="Inclusive start date"),
+    OpenApiParameter("registered_to", OpenApiTypes.DATE, description="Inclusive end date"),
+]
+
+
+def _window(request: Request) -> dict:
+    params = DashboardWindowSerializer(data=request.query_params.dict())
+    params.is_valid(raise_exception=True)
+    return {
+        "date_from": params.validated_data.get("registered_from"),
+        "date_to": params.validated_data.get("registered_to"),
+    }
+
+
+class ConsolidatedDashboardView(APIView):
+    """Headquarters view across all countries. LEP Administrators only."""
+
+    permission_classes = [IsLEPAdmin]
+
+    @extend_schema(
+        summary="Consolidated statistics across all countries (LEP Administrators)",
+        parameters=WINDOW_PARAMETERS,
+        responses=ConsolidatedDashboardSerializer,
+        tags=["dashboards"],
+    )
+    def get(self, request: Request) -> Response:
+        stats = consolidated_stats(request.user, **_window(request))
+        return Response(ConsolidatedDashboardSerializer(stats).data)
+
+
+class CountryDashboardView(APIView):
+    """One country's operational statistics, for anyone who may see that country."""
+
+    @extend_schema(
+        summary="Operational statistics for one country",
+        description="Another country's id returns 404, exactly like a missing one.",
+        parameters=WINDOW_PARAMETERS,
+        responses=CountryDashboardSerializer,
+        tags=["dashboards"],
+    )
+    def get(self, request: Request, pk: int) -> Response:
+        country = get_object_or_404(
+            Country.objects.for_user(request.user).select_related("configuration"), pk=pk
+        )
+        stats = country_stats(request.user, country, **_window(request))
+        return Response(CountryDashboardSerializer(stats).data)
