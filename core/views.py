@@ -19,7 +19,6 @@ from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -183,6 +182,8 @@ FILTER_LABELS = {
     "registered_to": "To",
     "ordering": "Sorted by",
 }
+# Filters tucked behind "More filters"; the panel opens when any of them is set.
+ADVANCED_FILTERS = ("program", "district", "registered_from", "registered_to", "ordering")
 
 
 @login_required
@@ -225,6 +226,7 @@ def record_list(request):
         "districts": _distinct_choices(districts),
         "sort_options": SORT_OPTIONS,
         "active_filters": _active_filters(request, countries, programs, districts),
+        "advanced_count": sum(1 for k in ADVANCED_FILTERS if request.GET.get(k, "").strip()),
     }
     return render(request, "core/record_list.html", context)
 
@@ -258,33 +260,34 @@ def _active_filters(request, countries, programs, districts) -> list[dict]:
 
 @login_required
 def record_create(request):
-    """Country users register in their own country; LEP Admins choose one first."""
+    """Country users register in their own country.
+
+    LEP Admins pick the country on the same page: changing it reloads the form
+    with that country's districts, programs and extra fields (the URL carries
+    ``?country=<pk>``). With no country in the URL they start on the one they
+    used last, or the first active one.
+    """
     user = request.user
     country = _country_for_new_record(request)
+    countries = []
+    if sees_all_countries(user):
+        countries = list(Country.objects.for_user(user).filter(is_active=True).order_by("name"))
     if country is None:
         if not sees_all_countries(user):
             raise PermissionDenied
-        countries = list(
-            Country.objects.for_user(user)
-            .filter(is_active=True)
-            .select_related("configuration")
-            .annotate(
-                district_count=Count("districts", distinct=True),
-                program_count=Count("programs", filter=Q(programs__is_active=True), distinct=True),
-            )
-            .order_by("name")
-        )
-        if len(countries) == 1:
-            # Nothing to choose: go straight to the form.
-            return redirect(f"{reverse('record_create')}?country={countries[0].pk}")
+        if not countries:
+            return render(request, "core/record_form.html", {"form": None, "countries": []})
         last_used = request.session.get(LAST_RECORD_COUNTRY_KEY)
-        return render(
-            request,
-            "core/record_choose_country.html",
-            {"countries": countries, "last_used": last_used},
-        )
+        default = next((c for c in countries if c.pk == last_used), countries[0])
+        return redirect(f"{reverse('record_create')}?country={default.pk}")
 
-    form = RecordForm(country, request.POST or None)
+    # Keep what was typed in the shared fields when an admin switches country.
+    initial = {
+        name: request.GET[name]
+        for name in ("beneficiary_reference", "registration_date")
+        if request.GET.get(name)
+    }
+    form = RecordForm(country, request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         try:
             record = create_record(
@@ -302,7 +305,11 @@ def record_create(request):
             request.session[LAST_RECORD_COUNTRY_KEY] = country.pk
             messages.success(request, f"Record {record.beneficiary_reference} created.")
             return redirect("record_detail", public_id=record.public_id)
-    return render(request, "core/record_form.html", {"form": form, "country": country})
+    return render(
+        request,
+        "core/record_form.html",
+        {"form": form, "country": country, "countries": countries},
+    )
 
 
 @login_required

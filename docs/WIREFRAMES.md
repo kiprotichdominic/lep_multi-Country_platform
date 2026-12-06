@@ -22,7 +22,7 @@ The UI is not graded heavily. It exists to show the backend behaviour working: r
 | S8 Errors | — | `403.html`, `404.html`, `429.html` |
 
 **Differences from the wireframes:**
-- **LEP Admins choose a country before the new-record form**, because the form's districts, programmes and extra fields depend on it. Country users go straight to their own country's form.
+- **LEP Admins pick the country on the new-record form itself.** The form's districts, programmes and extra fields depend on it, so changing it reloads the form for that country, keeping the reference and date already typed. It starts on the country they used last. Country users have no picker; the form is fixed to their own country.
 - **Status changes are buttons for the allowed moves only**, rather than a dropdown.
 - **The beneficiary reference is optional** and generated when left blank.
 - **The users page is read-only.** Accounts are managed in the admin console.
@@ -42,7 +42,7 @@ The UI is not graded heavily. It exists to show the backend behaviour working: r
 | S2 | Consolidated dashboard | `/` | ✅ | — | — |
 | S3 | Country dashboard | `/` (country users) or `/countries/<id>/` (LEP) | ✅ any | ✅ own | ✅ own |
 | S4 | Records list | `/records/` | ✅ all | ✅ own | ✅ own |
-| S5 | New record | `/records/new/` | ✅ chooses country | ✅ own (fixed) | ✅ own (fixed) |
+| S5 | New record | `/records/new/` | ✅ picks country on the form | ✅ own (fixed) | ✅ own (fixed) |
 | S6 | Record detail and status change | `/records/<public_id>/` | ✅ | ✅ | ✅ |
 | S7 | Users list | `/users/` | ✅ all | ✅ own | — (hidden; 403 if opened directly) |
 | S8 | Error pages | 403 / 404 / 429 | ✅ | ✅ | ✅ |

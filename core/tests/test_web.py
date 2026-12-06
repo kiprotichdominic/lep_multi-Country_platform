@@ -153,24 +153,50 @@ class TestCreateRecord:
         assert offered == set(world["ESS"].districts.values_list("code", flat=True))
         assert "WIN" not in offered
 
-    def test_lep_admin_chooses_a_country_first(self, client, world):
+    def test_lep_admin_picks_the_country_on_the_form(self, client, world):
         api = login(client, LEPAdminFactory())
 
-        chooser = api.get(reverse("record_create"))
-        form = api.get(reverse("record_create"), {"country": world["WES"].pk})
+        response = api.get(reverse("record_create"), {"country": world["WES"].pk})
 
-        assert "choose a country" in page_text(chooser)
-        assert form.context["country"] == world["WES"]
+        assert response.context["country"] == world["WES"]
+        assert set(response.context["countries"]) == {world["ESS"], world["WES"]}
+        offered = {code for code, _ in response.context["form"].fields["district"].choices if code}
+        assert offered == set(world["WES"].districts.values_list("code", flat=True))
 
-    def test_chooser_skips_straight_to_the_form_when_one_country_is_active(self, client, world):
-        world["ESS"].is_active = False
-        world["ESS"].save(update_fields=["is_active"])
+    def test_lep_admin_starts_on_first_country_then_last_used(self, client, world):
+        api = login(client, LEPAdminFactory())
+        first = min([world["ESS"], world["WES"]], key=lambda c: c.name)
+
+        fresh = api.get(reverse("record_create"))
+        session = api.session
+        session["last_record_country"] = world["WES"].pk
+        session.save()
+        remembered = api.get(reverse("record_create"))
+
+        assert fresh.url.endswith(f"?country={first.pk}")
+        assert remembered.url.endswith(f"?country={world['WES'].pk}")
+
+    def test_switching_country_keeps_reference_and_date(self, client, world):
         api = login(client, LEPAdminFactory())
 
-        response = api.get(reverse("record_create"))
+        response = api.get(
+            reverse("record_create"),
+            {
+                "country": world["WES"].pk,
+                "registration_date": "2026-01-02",
+                "beneficiary_reference": "X",
+            },
+        )
 
-        assert response.status_code == 302
-        assert response.url.endswith(f"?country={world['WES'].pk}")
+        form = response.context["form"]
+        assert form["registration_date"].value() == "2026-01-02"
+        assert form["beneficiary_reference"].value() == "X"
+
+    def test_officer_has_no_country_picker(self, client, world):
+        response = login(client, world["officer"]).get(reverse("record_create"))
+
+        assert response.context["countries"] == []
+        assert 'id="id_country"' not in response.content.decode()
 
     def test_service_errors_appear_on_the_fields(self, client, world):
         future = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()

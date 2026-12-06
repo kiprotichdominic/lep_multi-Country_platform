@@ -16,7 +16,7 @@
   {% endif %}
 </div>
 
-<form method="get" class="d-flex flex-wrap gap-2 mt-4" style="max-width: 36rem">
+<form method="get" class="d-flex flex-wrap gap-2 mt-4">
   <input class="form-control form-control-sm flex-grow-1 w-auto" name="search" placeholder="Username contains" value="{{ filters.search }}" aria-label="Search users">
   <select class="form-select form-select-sm w-auto" name="role" aria-label="Role"><option value="">All roles</option>
     {% for value, label in roles %}<option value="{{ value }}" {% if filters.role == value %}selected{% endif %}>{{ label }}</option>{% endfor %}

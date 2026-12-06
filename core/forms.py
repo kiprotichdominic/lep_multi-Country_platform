@@ -34,6 +34,7 @@ class RecordForm(forms.Form):
         self.fields[
             "beneficiary_reference"
         ].help_text = f"Leave blank to use the next number, or type one like {example}."
+        self.fields["beneficiary_reference"].widget.attrs["placeholder"] = f"e.g. {example}"
         self.fields["district"].choices = [("", "Choose a district")] + [
             (d.code, d.name) for d in country.districts.order_by("name")
         ]

@@ -17,8 +17,9 @@
 
 <form method="get" class="card app-card mb-3" id="record-filters" role="search" aria-label="Filter records">
   <div class="card-body">
-    <div class="row g-3">
-      <div class="col-lg-3 col-md-6">
+    {# Primary filters: the ones people reach for on nearly every visit. #}
+    <div class="row g-3 align-items-end">
+      <div class="col-lg col-md-6">
         <label class="form-label app-filter-label" for="f-search">Reference</label>
         <div class="position-relative">
           <i class="bi bi-search app-input-icon" aria-hidden="true"></i>
@@ -26,7 +27,7 @@
         </div>
       </div>
       {% if show_country %}
-      <div class="col-lg col-md-6">
+      <div class="col-lg-3 col-md-6">
         <label class="form-label app-filter-label" for="f-country">Country</label>
         <select class="form-select" id="f-country" name="country" data-autosubmit>
           <option value="">All countries</option>
@@ -34,31 +35,40 @@
         </select>
       </div>
       {% endif %}
-      <div class="col-lg col-md-6">
+      <div class="col-lg-3 col-md-6">
         <label class="form-label app-filter-label" for="f-status">Status</label>
         <select class="form-select" id="f-status" name="status" data-autosubmit>
           <option value="">All statuses</option>
           {% for s in statuses %}<option value="{{ s }}" {% if filters.status == s %}selected{% endif %}>{{ s|status_label }}</option>{% endfor %}
         </select>
       </div>
-      <div class="col-lg col-md-6">
+      <div class="col-lg-auto col-md-6 d-flex gap-2">
+        <button class="btn btn-outline-secondary text-nowrap" type="button" data-bs-toggle="collapse" data-bs-target="#more-filters"
+                aria-expanded="{% if advanced_count %}true{% else %}false{% endif %}" aria-controls="more-filters">
+          <i class="bi bi-sliders me-1" aria-hidden="true"></i>More filters{% if advanced_count %} <span class="badge rounded-pill text-bg-primary ms-1">{{ advanced_count }}</span>{% endif %}
+        </button>
+        <button class="btn btn-primary px-4" type="submit"><i class="bi bi-funnel me-1" aria-hidden="true"></i>Apply</button>
+      </div>
+    </div>
+
+    {# Secondary filters: hidden until asked for, or while one of them is in use. #}
+    <div class="collapse{% if advanced_count %} show{% endif %}" id="more-filters">
+    <div class="row g-3 pt-3 mt-3 border-top">
+      <div class="col-lg-3 col-md-6">
         <label class="form-label app-filter-label" for="f-program">Program</label>
         <select class="form-select" id="f-program" name="program" data-autosubmit>
           <option value="">All programs</option>
           {% for p in programs %}<option value="{{ p.code }}" {% if filters.program == p.code %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
         </select>
       </div>
-      <div class="col-lg col-md-6">
+      <div class="col-lg-3 col-md-6">
         <label class="form-label app-filter-label" for="f-district">District</label>
         <select class="form-select" id="f-district" name="district" data-autosubmit>
           <option value="">All districts</option>
           {% for d in districts %}<option value="{{ d.code }}" {% if filters.district == d.code %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
         </select>
       </div>
-    </div>
-
-    <div class="row g-3 align-items-end mt-0">
-      <div class="col-lg-5 col-md-8">
+      <div class="col-lg-6 col-md-12">
         <span class="form-label app-filter-label d-block" id="f-dates">Registered between</span>
         <div class="input-group" role="group" aria-labelledby="f-dates">
           <input class="form-control" type="date" name="registered_from" value="{{ filters.registered_from }}" aria-label="From date">
@@ -66,16 +76,13 @@
           <input class="form-control" type="date" name="registered_to" value="{{ filters.registered_to }}" aria-label="To date">
         </div>
       </div>
-      <div class="col-lg-3 col-md-4">
+      <div class="col-lg-3 col-md-6">
         <label class="form-label app-filter-label" for="f-sort">Sort by</label>
         <select class="form-select" id="f-sort" name="ordering" data-autosubmit>
           {% for value, label in sort_options %}<option value="{{ value }}" {% if filters.ordering == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
         </select>
       </div>
-      <div class="col-lg-4 d-flex gap-2 justify-content-lg-end">
-        {% if active_filters %}<a class="btn btn-outline-secondary" href="{% url 'record_list' %}">Clear all</a>{% endif %}
-        <button class="btn btn-primary px-4" type="submit"><i class="bi bi-funnel me-1" aria-hidden="true"></i>Apply</button>
-      </div>
+    </div>
     </div>
     {% for field, errors in filter_errors.items %}<div class="text-danger small mt-2">{{ field }}: {{ errors|join:" " }}</div>{% endfor %}
   </div>
@@ -90,6 +97,7 @@
       <a href="?{{ chip.remove }}" class="app-chip-remove" aria-label="Remove {{ chip.label }} filter"><i class="bi bi-x" aria-hidden="true"></i></a>
     </span>
   {% endfor %}
+  <a class="small ms-1" href="{% url 'record_list' %}">Clear all</a>
 </div>
 {% endif %}
 
