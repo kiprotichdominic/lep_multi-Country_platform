@@ -181,10 +181,9 @@ Work was done in stages on feature branches and merged into `main` through pull 
 
 The brief allows AI tools and asks for significant AI-assisted work to be flagged.
 
-I used **Claude** (Anthropic), through Claude Code, as a pair-programming assistant throughout this assessment:
+I used **Claude**, through Claude Code, as a pair-programming assistant for documentation, code and tests throughout this assessment:
 
 - **Documentation.** All documents in `docs/` and this README were drafted with Claude from my requirements and decisions, then reviewed and edited by me. Each document says so in its header.
-- **Code and tests.** Claude helped write code and tests across the apps, working to the design in `docs/PLAN.md`, and helped with debugging and reviewing changes.
 - **Architecture.** I made the architectural decisions, including shared-schema tenancy, one scoping method that fails closed, configuration by predefined options with a workflow registry, and the cell deployment model. Claude was used to research alternatives and challenge them.
 
 I reviewed, ran and tested every change before committing it, and I can explain and defend any part of the implementation in the technical review.
