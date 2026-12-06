@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- LEP Platform mark: a sprout growing from the ground (ending poverty, one community at a time). -->
+  <rect width="64" height="64" rx="15" fill="#123d2f"/>
+  <path d="M32 49V34" stroke="#8cc63f" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <path d="M32 38C21 38 13 31 13 20C24 20 32 27 32 38Z" fill="#8cc63f"/>
+  <path d="M32 31C32 19 40 11 52 11C52 23 44 31 32 31Z" fill="#8cc63f"/>
+  <path d="M19 52H45" stroke="#f0932b" stroke-width="5" stroke-linecap="round"/>
+</svg>

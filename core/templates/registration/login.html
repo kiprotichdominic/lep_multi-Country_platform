@@ -1,9 +1,10 @@
 {% extends "core/base.html" %}
+{% load static %}
 {% block title %}Sign in{% endblock %}
 {% block content %}
 <section class="d-flex flex-column align-items-center justify-content-center min-vh-100 px-4 py-5">
   <a href="{% url 'login' %}" class="d-flex align-items-center gap-2 mb-4 text-decoration-none text-body fs-4 fw-semibold">
-    <span class="app-logo" aria-hidden="true"><i class="bi bi-globe2"></i></span>
+    <img class="app-logo app-logo-lg" src="{% static 'img/logo.svg' %}" width="40" height="40" alt="">
     LEP Platform
   </a>
 

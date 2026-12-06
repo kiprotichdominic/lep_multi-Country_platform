@@ -1,9 +1,5 @@
 {% extends "core/base.html" %}
 {% block title %}Not found{% endblock %}
 {% block content %}
-<div class="card card-body" style="max-width: 32rem">
-  <h1 class="h4">404 · Not found</h1>
-  <p>We couldn't find that page or record.</p>
-  <a class="btn btn-primary" href="{% url 'dashboard' %}">Back to dashboard</a>
-</div>
+{% include "core/_error_state.html" with icon="compass" code="404" title="Not found" message="We couldn't find that page or record." %}
 {% endblock %}

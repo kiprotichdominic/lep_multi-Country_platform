@@ -1,0 +1,10 @@
+{# Centered error state. Pass: icon (bootstrap-icons name), code, title, message. #}
+<section class="app-error-state{% if not request.user.is_authenticated %} app-error-state--bare{% endif %}">
+  <div class="app-error-card text-center">
+    <span class="app-error-icon" aria-hidden="true"><i class="bi bi-{{ icon }}"></i></span>
+    <p class="app-error-code">Error {{ code }}</p>
+    <h1 class="h4 fw-bold mb-2">{{ title }}</h1>
+    <p class="text-body-secondary mb-4">{{ message }}</p>
+    <a class="btn btn-primary px-4" href="{% url 'dashboard' %}"><i class="bi bi-house me-2" aria-hidden="true"></i>Back to dashboard</a>
+  </div>
+</section>

@@ -334,12 +334,15 @@ class TestLoginPage:
 
 
 class TestAppShell:
-    def test_sidebar_lists_the_countries_the_user_may_see(self, client, world):
+    def test_sidebar_has_no_country_list(self, client, world):
+        # Dashboard already opens a country user's own country; LEP Admins pick a
+        # country from the dashboard switcher, so the sidebar doesn't repeat them.
         officer_page = page_text(login(client, world["officer"]).get(reverse("dashboard")))
         hq_page = page_text(login(client, LEPAdminFactory()).get(reverse("dashboard")))
 
-        assert "Your country" in officer_page and ">Westeros<" not in officer_page
-        assert ">Westeros<" in hq_page and ">Essos<" in hq_page
+        assert "Your country" not in officer_page
+        assert "app-nav-heading" not in hq_page
+        assert reverse("country_dashboard", args=[world["ESS"].pk]) in hq_page
 
     def test_current_page_is_highlighted(self, client, world):
         content = page_text(login(client, world["officer"]).get(reverse("record_list")))

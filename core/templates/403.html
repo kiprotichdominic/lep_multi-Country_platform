@@ -1,9 +1,5 @@
 {% extends "core/base.html" %}
 {% block title %}Not allowed{% endblock %}
 {% block content %}
-<div class="card card-body" style="max-width: 32rem">
-  <h1 class="h4">403 · Not allowed</h1>
-  <p>You don't have access to this page.</p>
-  <a class="btn btn-primary" href="{% url 'dashboard' %}">Back to dashboard</a>
-</div>
+{% include "core/_error_state.html" with icon="shield-lock" code="403" title="Not allowed" message="You don't have access to this page. Ask an LEP Admin if you think you should." %}
 {% endblock %}

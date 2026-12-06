@@ -1,10 +1,14 @@
 from django.contrib import admin
+from django.templatetags.static import static
 from django.urls import include, path
 from django.views import defaults
+from django.views.generic import RedirectView
 
 from api.exceptions import json_not_found, json_server_error
 
 urlpatterns = [
+    # Browsers ask for /favicon.ico on pages without an icon link (admin console, API docs).
+    path("favicon.ico", RedirectView.as_view(url=static("favicon.ico"))),
     path("admin/", admin.site.urls),
     path("api/", include("api.urls")),
     path("", include("core.urls")),
