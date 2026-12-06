@@ -249,3 +249,68 @@ class UserSerializer(serializers.ModelSerializer):
             "is_active",
         ]
         read_only_fields = fields
+
+
+# --- Dashboards ---------------------------------------------------------------------
+
+
+class DashboardWindowSerializer(StrictFieldsMixin, serializers.Serializer):
+    """Optional registration-date window for dashboard queries (?registered_from=...)."""
+
+    registered_from = serializers.DateField(required=False)
+    registered_to = serializers.DateField(required=False)
+    # Pagination/format parameters are not meaningful here but harmless.
+    format = serializers.CharField(required=False)
+
+    def validate(self, attrs):
+        start, end = attrs.get("registered_from"), attrs.get("registered_to")
+        if start and end and start > end:
+            raise serializers.ValidationError(
+                {"registered_to": ["Must be on or after registered_from."]}
+            )
+        return attrs
+
+
+class StatusCountsField(serializers.DictField):
+    child = serializers.IntegerField()
+
+
+class CountryTotalsSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    code = serializers.CharField()
+    name = serializers.CharField()
+    is_active = serializers.BooleanField()
+    beneficiaries = serializers.IntegerField()
+    active = serializers.IntegerField()
+    by_status = StatusCountsField()
+
+
+class WindowSerializer(serializers.Serializer):
+    registered_from = serializers.DateField(allow_null=True)
+    registered_to = serializers.DateField(allow_null=True)
+
+
+class ConsolidatedDashboardSerializer(serializers.Serializer):
+    generated_at = serializers.DateTimeField()
+    window = WindowSerializer()
+    totals = serializers.DictField(child=serializers.IntegerField())
+    by_status = StatusCountsField()
+    countries = CountryTotalsSerializer(many=True)
+
+
+class BreakdownRowSerializer(serializers.Serializer):
+    code = serializers.CharField()
+    name = serializers.CharField()
+    count = serializers.IntegerField()
+
+
+class CountryDashboardSerializer(serializers.Serializer):
+    generated_at = serializers.DateTimeField()
+    window = WindowSerializer()
+    country = CountrySummarySerializer()
+    beneficiaries = serializers.IntegerField()
+    active = serializers.IntegerField()
+    registered_last_30_days = serializers.IntegerField()
+    by_status = StatusCountsField()
+    by_program = BreakdownRowSerializer(many=True)
+    by_district = BreakdownRowSerializer(many=True)

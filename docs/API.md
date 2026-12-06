@@ -293,84 +293,83 @@ curl http://localhost:8000/api/v1/countries/3/ -H "Authorization: Bearer $TOKEN"
 
 ### 6.3 `GET /api/v1/dashboard/`
 
-Consolidated statistics across all countries. **LEP Admin only.**
+Consolidated statistics across all countries. **LEP Admins only.** Country Admins and Officers get `403`: *"Only LEP Administrators can access this."*
+
+**Every figure is computed from the records when the request is made.** Nothing is stored or hardcoded, so a new record changes the totals on the next request. The response always takes **2 database queries**, however many records exist.
+
+| Query param | Type | Description |
+|---|---|---|
+| `registered_from`, `registered_to` | date `YYYY-MM-DD` | Optional inclusive window, applied to every figure. An invalid date, a reversed window, or any other parameter returns `400`. |
 
 ```bash
 curl http://localhost:8000/api/v1/dashboard/ -H "Authorization: Bearer $TOKEN"
 ```
 
-`200 OK`
+`200 OK` (the demo data from `seed_demo`)
 ```json
 {
   "generated_at": "2026-12-06T07:42:10Z",
-  "totals": {
-    "countries": 3,
-    "beneficiaries": 300
-  },
+  "window": {"registered_from": null, "registered_to": null},
+  "totals": {"countries": 3, "beneficiaries": 300, "active": 266},
   "by_status": {
-    "registered": 75,
-    "pending_review": 0,
-    "verified": 95,
-    "enrolled": 115,
-    "exited": 15,
-    "rejected": 0
+    "registered": 54, "pending_review": 10, "verified": 78,
+    "enrolled": 124, "exited": 15, "rejected": 19
   },
   "countries": [
-    {
-      "id": 1, "code": "WES", "name": "Westeros",
-      "beneficiaries": 120,
-      "by_status": {"registered": 30, "verified": 40, "enrolled": 45, "exited": 5}
-    },
-    {
-      "id": 2, "code": "ESS", "name": "Essos",
-      "beneficiaries": 85,
-      "by_status": {"registered": 20, "verified": 25, "enrolled": 35, "exited": 5}
-    },
-    {
-      "id": 3, "code": "ULT", "name": "Ulthos",
-      "beneficiaries": 95,
-      "by_status": {"registered": 25, "verified": 30, "enrolled": 35, "exited": 5}
-    }
+    {"id": 2, "code": "ESS", "name": "Essos", "is_active": true,
+     "beneficiaries": 85, "active": 77,
+     "by_status": {"registered": 15, "verified": 19, "enrolled": 43, "exited": 3, "rejected": 5}},
+    {"id": 3, "code": "ULT", "name": "Ulthos", "is_active": true,
+     "beneficiaries": 95, "active": 85,
+     "by_status": {"registered": 19, "pending_review": 10, "verified": 25, "enrolled": 31, "exited": 5, "rejected": 5}},
+    {"id": 1, "code": "WES", "name": "Westeros", "is_active": true,
+     "beneficiaries": 120, "active": 104,
+     "by_status": {"registered": 20, "verified": 34, "enrolled": 50, "exited": 7, "rejected": 9}}
   ]
 }
 ```
 
-A country user gets `403 permission_denied`.
+**What the figures mean:**
+- **`beneficiaries`:** records registered, within the window if one is given.
+- **`active`:** beneficiaries **not** in a final status of their country's workflow, i.e. a status with no next step, such as `exited` or `rejected`. It's derived from each workflow, not a hardcoded list.
+- **`by_status`:** every status in the relevant workflows, **with 0 when nothing has it**, so the shape is stable.
+  - In the overall totals, statuses are merged in workflow order (`pending_review` sits between `registered` and `verified`).
+  - Each country lists only its own workflow's statuses. Westeros has no `pending_review`.
 
 ### 6.4 `GET /api/v1/countries/{id}/dashboard/`
 
-Operational statistics for one country.
-
-| Query param | Type | Description |
-|---|---|---|
-| `registered_from`, `registered_to` | date | Optional window. Defaults to all time. |
+Operational statistics for one country. **Available to anyone who may see that country:** its own Country Admin and Officers, and LEP Admins. Another country's ID returns `404`, identical to a missing ID. The window parameters are the same as above. The response always takes **4 database queries**.
 
 ```bash
 curl http://localhost:8000/api/v1/countries/2/dashboard/ -H "Authorization: Bearer $TOKEN"
 ```
 
-`200 OK`
+`200 OK` (Essos, demo data)
 ```json
 {
   "generated_at": "2026-12-06T07:42:10Z",
+  "window": {"registered_from": null, "registered_to": null},
   "country": {"id": 2, "code": "ESS", "name": "Essos"},
   "beneficiaries": 85,
-  "registered_last_30_days": 18,
-  "by_status":   {"registered": 20, "verified": 25, "enrolled": 35, "exited": 5},
-  "by_program":  [
-    {"code": "CASH", "name": "Cash Transfers", "count": 40},
-    {"code": "FEED", "name": "School Feeding", "count": 30},
-    {"code": "LIVE", "name": "Livelihoods",    "count": 15}
+  "active": 77,
+  "registered_last_30_days": 4,
+  "by_status": {"registered": 15, "verified": 19, "enrolled": 43, "exited": 3, "rejected": 5},
+  "by_program": [
+    {"code": "LIVE", "name": "Livelihoods",    "count": 32},
+    {"code": "FEED", "name": "School Feeding", "count": 32},
+    {"code": "CASH", "name": "Cash Transfers", "count": 21}
   ],
   "by_district": [
-    {"code": "MEE", "name": "Meereen",  "count": 35},
-    {"code": "BRA", "name": "Braavos",  "count": 30},
-    {"code": "VOL", "name": "Volantis", "count": 20}
+    {"code": "BRA", "name": "Braavos",  "count": 31},
+    {"code": "MEE", "name": "Meereen",  "count": 27},
+    {"code": "VOL", "name": "Volantis", "count": 27}
   ]
 }
 ```
 
-This is also the endpoint the central platform would call on a country cell in the federated deployment (see [ARCHITECTURE §10.2](ARCHITECTURE.md#102-target-a-hybrid-cell-model)).
+- **`by_program` and `by_district` list every programme and district, including those with 0 records**, sorted by count, then by name.
+- **`registered_last_30_days`** counts back from **today in the country's own timezone**.
+- **The central platform would call this endpoint on a country instance** in the per-country deployment model (ARCHITECTURE §10.2). It returns aggregates only, never beneficiary-level data.
 
 ### 6.5 `GET /api/v1/records/`
 
