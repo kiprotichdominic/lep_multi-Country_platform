@@ -180,14 +180,21 @@ No stack traces, SQL or internal IDs are ever returned, in any environment where
 
 ## 5. Rate limiting
 
-Rate limits use DRF throttles backed by Redis, so all workers share the same counters.
+Implemented with DRF throttles (`api/throttling.py`). Counters are kept in the cache, which is **Redis in production**, so every worker and container shares them.
 
-| Scope | Applies to | Limit | Keyed by |
-|---|---|---|---|
-| `anon` | Every unauthenticated request | 20 / min | Client IP |
-| `user` | Every authenticated request | 120 / min | User ID |
-| `auth` | `POST /auth/token/`, `/auth/token/refresh/`, HTML login | 5 / min | Client IP |
-| `record_create` | `POST /records/` | 30 / min | User ID |
+| Scope | Applies to | Default | Keyed by | Setting |
+|---|---|---|---|---|
+| `anon` | Every unauthenticated API request | 20 / min | Client IP | `THROTTLE_ANON` |
+| `user` | Every authenticated API request | 120 / min | User | `THROTTLE_USER` |
+| `auth` | `POST /auth/token/`, `/refresh/`, `/blacklist/`, **the web login and the admin login** | 5 / min | Client IP | `THROTTLE_AUTH` |
+| `auth_username` | Same login points | 10 / hour | **The username being tried** (case and spaces ignored) | `THROTTLE_AUTH_USERNAME` |
+| `record_create` | `POST /records/` | 30 / min | User | `THROTTLE_RECORD_CREATE` |
+
+**Why these choices:**
+- **Two login limits.** Per IP stops one machine guessing passwords. Per username stops a distributed attack on one account from many IPs. Once limited, even the correct password waits, so an attacker can't tell when they've found it.
+- **One shared set of counters for every login route.** The API, the web login (`/accounts/login/`) and the admin login (`/admin/login/`) all count together, so there's no unthrottled side door.
+- **Client IP comes from the real connection**, never a client-supplied `X-Forwarded-For` header. Otherwise anyone could fake a new IP on each request and never hit the limit. Behind a load balancer, set `NUM_PROXIES` to the number of trusted proxies.
+- **Every refusal is logged at WARNING** (`Rate limit hit: scope=auth key=…`), so abuse is visible to operators.
 
 When a limit is exceeded:
 
@@ -205,7 +212,15 @@ Retry-After: 42
 }
 ```
 
-The limits can be changed per environment through environment variables. In production a gateway (for example nginx `limit_req` or a cloud WAF) adds an outer limit per IP, so bursts are absorbed before they reach Django.
+The web and admin logins return a `429` page, *"Too many attempts"*, with the same `Retry-After` header.
+
+**Verified with 3 server processes:** 8 bad logins in a row.
+- **With Redis**, attempts 6–8 were refused, whichever process handled them.
+- **Without Redis** (in-memory counters per process), the 8th attempt reached a process whose counter wasn't full and was **accepted for checking**.
+
+That's why `REDIS_URL` is required wherever more than one process runs. In production, a gateway such as nginx `limit_req` or a cloud WAF should add an outer per-IP limit in front of Django.
+
+**CORS:** cross-origin browser calls are **refused by default**. Origins that may call the API are listed in `CORS_ALLOWED_ORIGINS`. Same-origin use, such as Swagger and the web UI, needs no CORS.
 
 ## 6. Endpoints
 

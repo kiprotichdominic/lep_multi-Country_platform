@@ -1,0 +1,8 @@
+{% extends "core/base.html" %}
+{% block title %}Too many attempts{% endblock %}
+{% block content %}
+<div class="alert alert-warning" role="alert">
+  <h1 class="h4">Too many attempts</h1>
+  <p class="mb-0">Please wait {{ retry_after }} seconds before trying again.</p>
+</div>
+{% endblock %}
