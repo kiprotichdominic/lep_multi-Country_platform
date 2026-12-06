@@ -135,6 +135,12 @@ Security tests come first:
 
 Each stage gets its own feature branch, merged into `main` with clear, conventional commit messages.
 
+Commit messages are checked against [Conventional Commits](https://www.conventionalcommits.org/) in two places:
+
+- **Locally:** a `commit-msg` hook through pre-commit (`.pre-commit-config.yaml`). Run `pre-commit install` once per clone.
+- **In CI:** `.github/workflows/commit-messages.yml` checks every new commit in a PR or a push to `main`, plus the PR title, because squash merges use it as the commit message. This check can't be skipped with `--no-verify`.
+- **For any range of commits:** `scripts/check-commit-messages.sh origin/main..HEAD`.
+
 1. `chore: add Postgres/docker-compose, DATABASE_URL, split settings`
 2. `feat(accounts): custom User with role and country constraint`
 3. `feat(countries): Country, Configuration, District, Program models and admin`

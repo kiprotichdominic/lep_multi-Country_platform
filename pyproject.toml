@@ -1,0 +1,61 @@
+# Tool configuration. Dependencies are pinned in requirements/*.txt.
+
+[project]
+name = "lep-platform"
+version = "0.1.0"
+description = "LEP multi-country operations platform (Django prototype)"
+requires-python = ">=3.12"
+
+# --- Ruff: linting + formatting ------------------------------------------------
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["*/migrations/*", "staticfiles"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "I",       # import sorting
+    "B",       # bugbear: likely bugs
+    "UP",      # pyupgrade: modern syntax
+    "DJ",      # Django-specific checks
+    "SIM",     # simplifications
+    "S",       # bandit: security smells
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use bare asserts and hard-coded demo credentials by design.
+"**/tests.py" = ["S101", "S105", "S106"]
+"**/tests/**" = ["S101", "S105", "S106"]
+# Settings modules re-export base settings with star imports.
+"ve_platform/settings/*.py" = ["F403", "F405"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ve_platform", "core"]
+
+# --- Pytest ---------------------------------------------------------------------
+[tool.pytest.ini_options]
+# --ds wins over a DJANGO_SETTINGS_MODULE env var (e.g. the dev value set in
+# docker-compose), so the suite always runs with test settings.
+addopts = "--ds=ve_platform.settings.test --strict-markers -ra"
+python_files = ["tests.py", "test_*.py"]
+
+# --- Coverage -------------------------------------------------------------------
+[tool.coverage.run]
+branch = true
+source = ["."]
+omit = [
+    ".venv/*",
+    "*/migrations/*",
+    "*/tests.py",
+    "*/tests/*",
+    "manage.py",
+    "ve_platform/asgi.py",
+    "ve_platform/wsgi.py",
+    "ve_platform/settings/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
