@@ -8,5 +8,5 @@ __pycache__
 htmlcov
 db.sqlite3
 staticfiles
-.env
+**/.env
 .DS_Store

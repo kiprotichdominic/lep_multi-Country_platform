@@ -1,0 +1,67 @@
+# Production stack on the shared Hetzner VPS, served at https://lep.kiprotichdominic.com.
+# The shared Caddy (hetzner-infra repo) terminates TLS and routes to lep-web:8000 over the "edge" network.
+# Only web joins edge; Postgres and Redis stay on this stack's private network with no published ports.
+# Deploy: deploy.sh (run by .github/workflows/deploy.yml). Setup: README.md in this folder.
+name: lep # unique on the server, or stacks replace each other's containers
+
+services:
+  web:
+    container_name: lep-web
+    image: lep-web:latest
+    build:
+      context: ../..
+    env_file: .env
+    environment:
+      # manage.py defaults to dev settings, so set prod explicitly for migrate/seed run in this container.
+      DJANGO_SETTINGS_MODULE: ve_platform.settings.prod
+      DATABASE_URL: postgres://lep:${DB_PASSWORD:?set DB_PASSWORD in .env}@db:5432/lep
+      REDIS_URL: redis://redis:6379/0
+      NUM_PROXIES: "1" # edge-caddy is the only proxy in front of Django
+      WEB_CONCURRENCY: "2" # gunicorn workers; the VPS is shared with other apps
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 512m
+    restart: unless-stopped
+    networks: [default, edge]
+
+  db:
+    image: postgres:16-alpine
+    container_name: lep-db
+    environment:
+      POSTGRES_DB: lep
+      POSTGRES_USER: lep
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lep -d lep"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+    restart: unless-stopped
+    networks: [default] # never on edge, never with ports
+
+  redis:
+    image: redis:7-alpine
+    container_name: lep-redis
+    # Cache and rate-limit counters only: nothing to persist.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 128m
+    restart: unless-stopped
+    networks: [default]
+
+volumes:
+  db-data:
+
+networks:
+  edge:
+    external: true
