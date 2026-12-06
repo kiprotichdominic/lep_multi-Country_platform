@@ -12,6 +12,20 @@ It shows:
 
 640 automated tests, 97% branch coverage. CI runs lint, a missing-migrations check and the full suite on PostgreSQL 16 for every pull request.
 
+## Screenshots
+
+Taken from the seeded demo data (`seed_demo`).
+
+| LEP Administrator: consolidated dashboard | Essos Country Officer: same app, one country |
+|---|---|
+| [![Central dashboard showing 300 beneficiaries across Westeros, Essos and Ulthos](docs/screenshots/01-central-dashboard.png)](docs/screenshots/01-central-dashboard.png) | [![Essos dashboard showing only Essos's 85 beneficiaries](docs/screenshots/02-country-officer-dashboard.png)](docs/screenshots/02-country-officer-dashboard.png) |
+| All three countries, totals computed from the records (120 + 85 + 95 = 300) | Only Essos is visible: no country switcher, no Countries or Users pages, and other countries' records return 404 |
+
+| Country-specific rules (Ulthos) | REST API (Swagger UI) |
+|---|---|
+| [![Ulthos configuration: review-step workflow, ULT-000001 references, required household size](docs/screenshots/03-ulthos-configuration.png)](docs/screenshots/03-ulthos-configuration.png) | [![Swagger UI listing the v1 endpoints](docs/screenshots/04-api-docs.png)](docs/screenshots/04-api-docs.png) |
+| Ulthos uses the "with review" workflow, its own reference format and an extra required field, all chosen from predefined options | The `/api/v1/` endpoints, documented with OpenAPI |
+
 ## Documentation
 
 | Document | Contents |
