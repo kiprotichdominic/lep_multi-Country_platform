@@ -22,7 +22,7 @@
       <span class="mx-2" aria-hidden="true">·</span><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>Registered {{ record.registration_date|date:"j M Y" }}
     </p>
   </div>
-  <a class="btn btn-outline-secondary btn-sm px-3 py-2 bg-white" href="{% url 'record_list' %}?country={{ record.country.code }}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to records</a>
+  <a class="btn btn-outline-secondary btn-sm px-3 py-2 app-btn-light" href="{% url 'record_list' %}?country={{ record.country.code }}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to records</a>
 </div>
 
 <div class="row g-3">

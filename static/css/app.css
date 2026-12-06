@@ -88,6 +88,9 @@
 .app-nav-link:focus-visible .bi { color: var(--app-accent); }
 .app-nav-link.active { background: var(--app-hover); color: var(--app-accent); }
 .app-nav-link.active .bi { color: var(--app-accent); }
+/* Logout is a POST form; make its button look like the other nav links. */
+.app-nav-button { width: 100%; border: 0; background: none; text-align: left; }
+.app-nav-link .app-nav-external { font-size: .75rem; }
 
 .app-nav-heading {
   font-size: .75rem;
@@ -273,12 +276,16 @@
 .dropdown-menu { --bs-dropdown-link-active-bg: var(--app-mint); --bs-dropdown-link-active-color: var(--app-forest); }
 .dropdown-item.active .app-initial { border-color: var(--app-accent); color: var(--app-accent); }
 .app-forest { color: var(--app-forest); }
-/* Keep the switcher label readable while its menu is open (Bootstrap's open state is white text). */
-.dropdown .btn-outline-secondary.show,
-.dropdown .btn-outline-secondary:active {
-  color: var(--app-forest);
-  background: #fff;
-  border-color: var(--app-accent);
+/* White outline button (country switcher, back links) with dark text in every state (Bootstrap's outline hover/open state is white text). */
+.app-btn-light {
+  --bs-btn-bg: #fff;
+  --bs-btn-color: var(--app-forest);
+  --bs-btn-hover-bg: var(--app-mint);
+  --bs-btn-hover-color: var(--app-forest);
+  --bs-btn-hover-border-color: var(--app-accent);
+  --bs-btn-active-bg: #fff;
+  --bs-btn-active-color: var(--app-forest);
+  --bs-btn-active-border-color: var(--app-accent);
 }
 
 /* --- Filters ------------------------------------------------------------------- */

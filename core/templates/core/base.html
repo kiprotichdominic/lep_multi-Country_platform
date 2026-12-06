@@ -51,9 +51,15 @@
 
       <ul class="list-unstyled app-nav mt-auto mb-0">
         {% if request.user.is_lep_admin and request.user.is_staff %}
-        <li><a class="app-nav-link" href="{% url 'admin:index' %}"><i class="bi bi-gear" aria-hidden="true"></i> Admin console</a></li>
+        <li><a class="app-nav-link" href="{% url 'admin:index' %}" target="_blank" rel="noopener"><i class="bi bi-gear" aria-hidden="true"></i> Admin console <span class="visually-hidden">(opens in a new tab)</span><i class="bi bi-box-arrow-up-right ms-auto app-nav-external" aria-hidden="true"></i></a></li>
         {% endif %}
-        <li><a class="app-nav-link" href="{% url 'api:v1:docs' %}"><i class="bi bi-code-square" aria-hidden="true"></i> API docs</a></li>
+        <li><a class="app-nav-link" href="{% url 'api:v1:docs' %}" target="_blank" rel="noopener"><i class="bi bi-code-square" aria-hidden="true"></i> API docs <span class="visually-hidden">(opens in a new tab)</span><i class="bi bi-box-arrow-up-right ms-auto app-nav-external" aria-hidden="true"></i></a></li>
+        <li>
+          <form method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="app-nav-link app-nav-button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Log out</button>
+          </form>
+        </li>
       </ul>
     </nav>
   </div>
@@ -75,10 +81,10 @@
         <input class="app-search" name="search" placeholder="Search records by reference" aria-label="Search records by reference" value="{{ request.GET.search|default:'' }}">
       </form>
 
-      <span class="badge rounded-pill text-bg-light border d-none d-sm-inline" title="Data you can see">
-        {% if request.user.country %}{{ request.user.country.name }}{% else %}HQ · all countries{% endif %}
-      </span>
+      {% if request.user.country %}
+      <span class="badge rounded-pill text-bg-light border d-none d-sm-inline" title="Data you can see">{{ request.user.country.name }}</span>
       <div class="vr d-none d-lg-block" aria-hidden="true"></div>
+      {% endif %}
 
       <div class="dropdown">
         <button class="btn btn-link text-decoration-none d-flex align-items-center gap-2 p-0" type="button" data-bs-toggle="dropdown" aria-expanded="false">

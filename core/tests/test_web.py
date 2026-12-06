@@ -59,7 +59,7 @@ class TestAccess:
         admin_nav = page_text(login(client, hq).get(reverse("dashboard")))
 
         assert reverse("user_list") not in officer_nav and "Essos" in officer_nav
-        assert reverse("user_list") in admin_nav and "HQ · all countries" in admin_nav
+        assert reverse("user_list") in admin_nav and "HQ · all countries" not in admin_nav
         assert reverse("admin:index") in admin_nav
 
     def test_unknown_page_uses_the_404_template(self, client, world):

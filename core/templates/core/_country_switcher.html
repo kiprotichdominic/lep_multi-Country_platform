@@ -1,7 +1,7 @@
 {# Dashboard scope selector for LEP Administrators: all countries or one. #}
 {% if request.user.is_lep_admin and nav_countries %}
 <div class="dropdown">
-  <button class="btn btn-outline-secondary btn-sm px-3 py-2 dropdown-toggle bg-white" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+  <button class="btn btn-outline-secondary btn-sm px-3 py-2 dropdown-toggle app-btn-light" type="button" data-bs-toggle="dropdown" aria-expanded="false">
     <i class="bi bi-globe2 me-1" aria-hidden="true"></i>
     <span class="visually-hidden">Showing: </span>{% if selected %}{{ selected.name }}{% else %}All countries{% endif %}
   </button>

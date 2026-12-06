@@ -78,7 +78,8 @@ Navbar items per role:
 | Users | ✅ | ✅ | ❌ |
 | Admin | ✅ | ❌ | ❌ |
 | API docs | ✅ | ✅ | ✅ |
-| Country badge (top right) | `HQ (all countries)` | e.g. `Essos` | e.g. `Essos` |
+| Country badge (top right) | ❌ (scope shown by the dashboard country switcher) | e.g. `Essos` | e.g. `Essos` |
+| Log out (sidebar bottom and user menu) | ✅ | ✅ | ✅ |
 
 ## 3. Key user flows
 
