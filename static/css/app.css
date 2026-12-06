@@ -445,6 +445,19 @@ textarea.form-control:not(.app-outlined *) { font-size: .875rem; border-color: v
   transition: border-color 150ms var(--app-ease), box-shadow 150ms var(--app-ease);
 }
 .app-outlined .form-select { padding-right: 2.5rem; }
+
+/* Password inputs with a show/hide eye button (static/js/forms.js). */
+.app-password { position: relative; }
+.app-password .form-control { padding-right: 3rem; }
+.app-password-toggle {
+  position: absolute; top: 50%; right: .5rem; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 2.25rem; height: 2.25rem; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--app-muted); font-size: 1.15rem; line-height: 1;
+  transition: background-color 150ms var(--app-ease), color 150ms var(--app-ease);
+}
+.app-password-toggle:hover { background: var(--app-hover); color: var(--app-forest); }
+.app-password-toggle:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
 .app-outlined .form-control:hover:not(:disabled),
 .app-outlined .form-select:hover:not(:disabled) { border-color: var(--app-field-border-hover); }
 /* Focus: a 2px primary outline drawn inside, so nothing shifts. */

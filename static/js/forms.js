@@ -41,6 +41,40 @@
   document.addEventListener("input", function (e) { syncFilled(e.target); });
   document.addEventListener("change", function (e) { syncFilled(e.target); });
 
+  // --- Password reveal -------------------------------------------------------------
+  // Every password input gets an eye button that shows or hides what was typed.
+  // Without JavaScript the field is a plain password input.
+
+  function enhancePassword(input) {
+    var wrap = document.createElement("div");
+    wrap.className = "app-password";
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "app-password-toggle";
+    button.setAttribute("aria-controls", input.id);
+    var icon = document.createElement("i");
+    icon.setAttribute("aria-hidden", "true");
+    button.appendChild(icon);
+    function show(visible) {
+      input.type = visible ? "text" : "password";
+      icon.className = visible ? "bi bi-eye-slash" : "bi bi-eye";
+      button.setAttribute("aria-label", visible ? "Hide password" : "Show password");
+      button.setAttribute("aria-pressed", visible ? "true" : "false");
+    }
+    button.addEventListener("click", function () {
+      show(input.type === "password");
+      input.focus();
+    });
+    // Never submit with the password left visible (keeps it out of autofill history).
+    if (input.form) input.form.addEventListener("submit", function () { show(false); });
+    show(false);
+    wrap.appendChild(button);
+  }
+
+  document.querySelectorAll('input[type="password"]').forEach(enhancePassword);
+
   // --- Select menus --------------------------------------------------------------
 
   var openMenu = null;
