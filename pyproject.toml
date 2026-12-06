@@ -32,7 +32,7 @@ select = [
 "ve_platform/settings/*.py" = ["F403", "F405"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["ve_platform", "core"]
+known-first-party = ["ve_platform", "core", "accounts", "countries"]
 
 # --- Pytest ---------------------------------------------------------------------
 [tool.pytest.ini_options]
