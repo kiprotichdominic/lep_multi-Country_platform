@@ -38,17 +38,17 @@ def _timezone_choices(current: str | None = None) -> list:
     so editing never silently drops a valid existing value.
     """
     groups: dict[str, list[tuple[str, str]]] = {region: [] for region in _TZ_REGIONS}
-    other: list[tuple[str, str]] = []
     for tz in sorted(zoneinfo.available_timezones()):
         region, _, city = tz.partition("/")
         if region in groups and city:
             groups[region].append((tz, city.replace("_", " ").replace("/", " / ")))
-        elif tz == current and tz != "UTC":
-            other.append((tz, tz))
     choices: list = [("UTC", "UTC")]
     choices += [(region, zones) for region, zones in groups.items() if zones]
-    if other:
-        choices.append(("Other", other))
+    # The saved value is kept even when this host's tzdata no longer lists it
+    # (e.g. Ubuntu 24.04 moved legacy aliases like US/Pacific to tzdata-legacy).
+    listed = {tz for _, zones in choices[1:] for tz, _ in zones}
+    if current and current != "UTC" and current not in listed:
+        choices.append(("Other", [(current, current)]))
     return choices
 
 
