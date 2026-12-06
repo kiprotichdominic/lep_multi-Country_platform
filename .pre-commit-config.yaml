@@ -1,13 +1,21 @@
 # Git hooks managed by pre-commit (https://pre-commit.com).
 # One-time setup per clone:  pre-commit install
 #
+# pre-commit: ruff lint (with safe autofixes) and ruff format.
 # commit-msg: enforce Conventional Commits, e.g. "feat(api): add records endpoint".
-# Allowed types: build, chore, ci, docs, feat, fix, perf, refactor, revert, style, test.
-# The same rule runs in CI (.github/workflows/commit-messages.yml), because
-# local hooks can be skipped with --no-verify.
-default_install_hook_types: [commit-msg]
+#   Allowed types: build, chore, ci, docs, feat, fix, perf, refactor, revert, style, test.
+# The same checks run in CI (.github/workflows/), because local hooks can be
+# skipped with --no-verify.
+default_install_hook_types: [pre-commit, commit-msg]
 
 repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
   - repo: https://github.com/compilerla/conventional-pre-commit
     rev: v4.5.0
     hooks:
