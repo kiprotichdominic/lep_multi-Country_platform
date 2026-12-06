@@ -1,0 +1,4 @@
+{% load static %}
+{{ chart_data|json_script:"dashboard-data" }}
+<script src="https://cdn.jsdelivr.net/npm/apexcharts@3.54.1/dist/apexcharts.min.js"></script>
+<script src="{% static 'js/dashboard.js' %}"></script>

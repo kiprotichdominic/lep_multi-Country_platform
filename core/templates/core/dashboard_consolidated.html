@@ -1,0 +1,72 @@
+{% extends "core/base.html" %}
+{% load core_extras %}
+{% block title %}Consolidated dashboard{% endblock %}
+{% block content %}
+<div class="d-sm-flex justify-content-between align-items-center mb-4">
+  <div>
+    <h1 class="h4 fw-semibold mb-1">Welcome back, {{ request.user.get_full_name|default:request.user.username }}</h1>
+    <p class="small text-body-secondary mb-0">Consolidated overview of {{ stats.totals.countries }} countries · computed {{ stats.generated_at|date:"Y-m-d H:i" }} UTC from operational records</p>
+  </div>
+  <div class="d-flex gap-2 mt-3 mt-sm-0">
+    {% include "core/_country_switcher.html" %}
+    <a class="btn btn-primary btn-sm px-3 py-2 fw-semibold" href="{% url 'record_list' %}"><i class="bi bi-folder2-open me-1" aria-hidden="true"></i>All records</a>
+  </div>
+</div>
+
+{% include "core/_kpi_cards.html" with beneficiaries=stats.totals.beneficiaries active=stats.totals.active recent=stats.totals.registered_last_30_days %}
+<div class="row g-3 mb-3">
+  <div class="col-xl-8">{% include "core/_trend_card.html" with per_country=True %}</div>
+  <div class="col-xl-4">
+    <div class="card app-card h-100"><div class="card-body d-flex flex-column">
+      <h2 class="app-card-title">Active share</h2>
+      <p class="small text-body-secondary mb-0">Beneficiaries not in a final status.</p>
+      <div class="flex-grow-1 d-flex align-items-center justify-content-center">
+        <div id="activeChart" class="w-100" role="img" aria-label="{{ active_share }} percent of beneficiaries are active"></div>
+      </div>
+      <div class="row text-center small g-0 border-top pt-3">
+        <div class="col border-end"><div class="text-body-secondary text-uppercase app-micro">Active</div><div class="fw-semibold fs-5 app-forest">{{ stats.totals.active }}</div></div>
+        <div class="col"><div class="text-body-secondary text-uppercase app-micro">Exited / rejected</div><div class="fw-semibold fs-5 app-forest">{{ stats.totals.beneficiaries|subtract:stats.totals.active }}</div></div>
+      </div>
+    </div></div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-xl-5">
+    <div class="card app-card h-100"><div class="card-body">
+      <h2 class="app-card-title">Beneficiaries by status</h2>
+      <p class="small text-body-secondary mb-0">Across all countries' workflows.</p>
+      <div id="statusChart" role="img" aria-label="Bar chart of beneficiaries by status"></div>
+    </div></div>
+  </div>
+  <div class="col-xl-7">
+    <div class="card app-card h-100 d-flex flex-column"><div class="card-body pb-0">
+      <h2 class="app-card-title">By country and status</h2>
+      <p class="small text-body-secondary mb-2">Each number opens the matching records. "n/a": not part of that country's workflow.</p>
+    </div>
+      <div class="table-responsive flex-grow-1">
+        <table class="app-table">
+          <thead><tr><th scope="col">Country</th>
+            {% for status in statuses %}<th scope="col" class="text-end">{{ status|status_label }}</th>{% endfor %}
+            <th scope="col" class="text-end">Total</th></tr></thead>
+          <tbody>
+          {% for country in rows %}
+            <tr><td class="app-cell-primary"><a href="{% url 'country_dashboard' country.id %}">{{ country.name }}</a></td>
+              {% for status, count in country.cells %}
+                <td class="text-end">{% if count is None %}n/a{% else %}<a href="{% url 'record_list' %}?country={{ country.code }}&status={{ status }}">{{ count }}</a>{% endif %}</td>
+              {% endfor %}
+              <td class="text-end app-cell-primary">{{ country.beneficiaries }}</td></tr>
+          {% endfor %}
+          </tbody>
+          <tfoot><tr><th scope="row">Total</th>
+            {% for status, count in stats.by_status.items %}<td class="text-end">{{ count }}</td>{% endfor %}
+            <td class="text-end">{{ stats.totals.beneficiaries }}</td></tr></tfoot>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% include "core/_latest_table.html" with show_country=True %}
+{% endblock %}
+{% block scripts %}{% include "core/_dashboard_scripts.html" %}{% endblock %}

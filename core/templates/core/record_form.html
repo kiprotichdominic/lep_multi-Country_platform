@@ -1,0 +1,24 @@
+{% extends "core/base.html" %}
+{% block title %}New record{% endblock %}
+{% block content %}
+<a class="small" href="{% url 'record_list' %}">← Records</a>
+<h1 class="h3 mb-3">New record <span class="text-muted fs-6">· {{ country.name }}</span>
+  {% if request.user.is_lep_admin %}<a class="fs-6 fw-normal ms-1" href="{% url 'record_create' %}">Change country</a>{% endif %}</h1>
+<form method="post" class="card card-body" style="max-width: 40rem" novalidate>
+  {% csrf_token %}
+  {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+  {% for field in form %}
+    {% if forloop.counter0 == 4 and form.extra_field_names %}<h2 class="h6 mt-2">{{ country.name }} fields</h2>{% endif %}
+    <div class="mb-3">
+      <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>
+      {{ field }}
+      {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+      {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    </div>
+  {% endfor %}
+  <div class="d-flex gap-2">
+    <button class="btn btn-primary" type="submit">Save record</button>
+    <a class="btn btn-link" href="{% url 'record_list' %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

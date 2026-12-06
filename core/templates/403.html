@@ -1,0 +1,9 @@
+{% extends "core/base.html" %}
+{% block title %}Not allowed{% endblock %}
+{% block content %}
+<div class="card card-body" style="max-width: 32rem">
+  <h1 class="h4">403 · Not allowed</h1>
+  <p>You don't have access to this page.</p>
+  <a class="btn btn-primary" href="{% url 'dashboard' %}">Back to dashboard</a>
+</div>
+{% endblock %}

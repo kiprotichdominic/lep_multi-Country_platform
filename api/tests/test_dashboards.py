@@ -45,12 +45,22 @@ class TestConsolidated:
     def test_lep_admin_gets_totals_computed_from_records(self, world):
         body = client_for(LEPAdminFactory()).get(CONSOLIDATED).json()
 
-        assert body["totals"] == {"countries": 2, "beneficiaries": 5, "active": 5}
+        totals = body["totals"]
+        assert (totals["countries"], totals["beneficiaries"], totals["active"]) == (2, 5, 5)
+        assert set(body["trend"]) == {"months", "total"} and len(body["trend"]["months"]) == 12
+        assert all(len(row["trend"]) == 12 for row in body["countries"])
         assert [(c["code"], c["beneficiaries"]) for c in body["countries"]] == [
             ("ESS", 2),
             ("WES", 3),
         ]
-        assert set(body) == {"generated_at", "window", "totals", "by_status", "countries"}
+        assert set(body) == {
+            "generated_at",
+            "window",
+            "totals",
+            "by_status",
+            "trend",
+            "countries",
+        }
 
     def test_new_records_change_the_figures(self, world):
         api = client_for(LEPAdminFactory())
@@ -94,7 +104,9 @@ class TestCountryDashboard:
             "beneficiaries",
             "active",
             "registered_last_30_days",
+            "registered_previous_30_days",
             "by_status",
+            "trend",
             "by_program",
             "by_district",
         }

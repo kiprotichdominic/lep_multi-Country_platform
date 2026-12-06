@@ -13,6 +13,11 @@ Definitions
   Derived from each country's workflow, not a hard-coded list.
 * **by_status**: every status of the workflow(s) is present, with 0 when no
   record has it, so breakdowns always have the same shape.
+* **trend**: registrations per calendar month for the last 12 months
+  (including the current one), zero-filled, oldest first.
+* **registered_last_30_days / registered_previous_30_days**: the 30 days up to
+  today and the 30 days before, for a period-on-period change. A country
+  dashboard uses the country's local date; the consolidated (HQ) view uses UTC.
 """
 
 from __future__ import annotations
@@ -22,6 +27,7 @@ from collections import defaultdict
 from typing import Any
 
 from django.db.models import Count, Q, QuerySet
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from countries.models import Country
@@ -29,6 +35,42 @@ from records.models import OperationalRecord
 from records.services import local_today
 
 RECENT_DAYS = 30
+TREND_MONTHS = 12
+
+
+def month_starts(today: datetime.date, months: int = TREND_MONTHS) -> list[datetime.date]:
+    """First day of each of the last ``months`` months, oldest first, ending this month."""
+    starts = []
+    year, month = today.year, today.month
+    for _ in range(months):
+        starts.append(datetime.date(year, month, 1))
+        year, month = (year - 1, 12) if month == 1 else (year, month - 1)
+    return starts[::-1]
+
+
+def _recent_windows(today: datetime.date) -> tuple[Q, Q]:
+    since = today - datetime.timedelta(days=RECENT_DAYS - 1)
+    previous_since = since - datetime.timedelta(days=RECENT_DAYS)
+    recent = Q(registration_date__gte=since, registration_date__lte=today)
+    previous = Q(registration_date__gte=previous_since, registration_date__lt=since)
+    return recent, previous
+
+
+def _monthly_counts(records: QuerySet, months: list[datetime.date], *group_by: str) -> dict:
+    """{(group..., month_start): count} in one GROUP BY query."""
+    rows = (
+        records.filter(registration_date__gte=months[0])
+        .annotate(month=TruncMonth("registration_date"))
+        .values(*group_by, "month")
+        .annotate(n=Count("id"))
+        .order_by()
+    )
+    counts = {}
+    for row in rows:
+        month = row["month"]
+        month = month.date() if isinstance(month, datetime.datetime) else month
+        counts[(*(row[key] for key in group_by), month)] = row["n"]
+    return counts
 
 
 def _in_window(
@@ -46,7 +88,7 @@ def _final_statuses(country: Country) -> set[str]:
     return {status for status in rules.statuses if not rules.allowed_transitions(status)}
 
 
-def _ordered_statuses(countries: list[Country]) -> list[str]:
+def ordered_statuses(countries: list[Country]) -> list[str]:
     """All statuses used by these countries, merged in workflow order.
 
     A status one country adds (e.g. pending_review) is placed right after the
@@ -77,11 +119,28 @@ def consolidated_stats(
     # keeping both means a future change to one cannot leak data on its own.
     records = _in_window(OperationalRecord.objects.for_user(user), date_from, date_to)
 
+    today = timezone.now().date()
+    recent, previous = _recent_windows(today)
     counts: dict[int, dict[str, int]] = defaultdict(dict)
-    for row in records.values("country_id", "status").annotate(n=Count("id")).order_by():
+    recent_counts: dict[int, list[int]] = defaultdict(lambda: [0, 0])
+    grouped = (
+        records.values("country_id", "status")
+        .annotate(
+            n=Count("id"),
+            recent=Count("id", filter=recent),
+            previous=Count("id", filter=previous),
+        )
+        .order_by()
+    )
+    for row in grouped:
         counts[row["country_id"]][row["status"]] = row["n"]
+        recent_counts[row["country_id"]][0] += row["recent"]
+        recent_counts[row["country_id"]][1] += row["previous"]
 
-    all_statuses = _ordered_statuses(countries)
+    months = month_starts(today)
+    monthly = _monthly_counts(records, months, "country_id")
+
+    all_statuses = ordered_statuses(countries)
     overall = dict.fromkeys(all_statuses, 0)
     rows, total, active_total = [], 0, 0
     for country in countries:
@@ -102,15 +161,27 @@ def consolidated_stats(
                 "is_active": country.is_active,
                 "beneficiaries": beneficiaries,
                 "active": active,
+                "registered_last_30_days": recent_counts[country.pk][0],
                 "by_status": by_status,
+                "trend": [monthly.get((country.pk, m), 0) for m in months],
             }
         )
 
     return {
         "generated_at": timezone.now(),
         "window": {"registered_from": date_from, "registered_to": date_to},
-        "totals": {"countries": len(countries), "beneficiaries": total, "active": active_total},
+        "totals": {
+            "countries": len(countries),
+            "beneficiaries": total,
+            "active": active_total,
+            "registered_last_30_days": sum(c[0] for c in recent_counts.values()),
+            "registered_previous_30_days": sum(c[1] for c in recent_counts.values()),
+        },
         "by_status": overall,
+        "trend": {
+            "months": [m.strftime("%Y-%m") for m in months],
+            "total": [sum(row["trend"][i] for row in rows) for i in range(len(months))],
+        },
         "countries": rows,
     }
 
@@ -143,7 +214,13 @@ def country_stats(
         )
         return [{"code": r.code, "name": r.name, "count": r.count} for r in rows]
 
-    recent_since = local_today(country) - datetime.timedelta(days=RECENT_DAYS - 1)
+    today = local_today(country)
+    recent, previous = _recent_windows(today)
+    recent_counts = records.aggregate(
+        recent=Count("id", filter=recent), previous=Count("id", filter=previous)
+    )
+    months = month_starts(today)
+    monthly = _monthly_counts(records, months)
     final = _final_statuses(country)
     return {
         "generated_at": timezone.now(),
@@ -151,8 +228,23 @@ def country_stats(
         "country": {"id": country.pk, "code": country.code, "name": country.name},
         "beneficiaries": sum(by_status.values()),
         "active": sum(n for status, n in by_status.items() if status not in final),
-        "registered_last_30_days": records.filter(registration_date__gte=recent_since).count(),
+        "registered_last_30_days": recent_counts["recent"],
+        "registered_previous_30_days": recent_counts["previous"],
         "by_status": by_status,
+        "trend": {
+            "months": [m.strftime("%Y-%m") for m in months],
+            "counts": [monthly.get((m,), 0) for m in months],
+        },
         "by_program": breakdown(country.programs),
         "by_district": breakdown(country.districts),
     }
+
+
+def latest_records(user: Any, country: Country | None = None, limit: int = 6) -> QuerySet:
+    """Most recently registered records the user may see (for dashboard tables)."""
+    records = OperationalRecord.objects.for_user(user).select_related(
+        "country", "district", "program"
+    )
+    if country is not None:
+        records = records.filter(country=country)
+    return records.order_by("-registration_date", "-id")[:limit]

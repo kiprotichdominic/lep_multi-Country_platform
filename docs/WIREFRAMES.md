@@ -2,12 +2,37 @@
 
 | | |
 |---|---|
-| **Status** | Design. This document will be updated as screens are built. |
+| **Status** | **Built** (stage 14). Differences from the original design are listed in §0. |
 | **UI stack** | Server-rendered Django templates with Bootstrap 5.3.3 (as in the starter). No SPA and no JS build step. |
 | **Related** | [PRD.md](PRD.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [API.md](API.md) |
 | **AI assistance** | First draft written with AI assistance (Claude), working from the author's requirements and design decisions. The author owns and maintains the content. |
 
 The UI is not graded heavily. It exists to show the backend behaviour working: role-aware dashboards, country isolation, validation driven by each country's configuration, and the status workflow. Every screen is backed by the same services and country scoping as the API.
+
+## 0. As built (`core/views.py`, `core/templates/`)
+
+| Screen | URL | Built on |
+|---|---|---|
+| S2 Consolidated dashboard | `/` (LEP Admin) | `dashboards.services.consolidated_stats`, the same figures as `GET /api/v1/dashboard/` |
+| S3 Country dashboard | `/` (country users), `/countries/<id>/` | `country_stats`. Every count links to the filtered records list. |
+| S4 Records list | `/records/` | `for_user()`, plus the **API's own `RecordFilter`**, so filters behave identically. Paginated at 25. |
+| S5 New record | `/records/new/` | `records.services.create_record`. The country's extra fields are typed inputs (`records/extra_fields.py`). |
+| S6 Record detail | `/records/<uuid>/` | `allowed_transitions_for` shows one button per allowed move, and `change_status` applies it |
+| S7 Users | `/users/` | `User.objects.for_user()`. Country Officers get 403. |
+| S8 Errors | — | `403.html`, `404.html`, `429.html` |
+
+**Differences from the wireframes:**
+- **LEP Admins choose a country before the new-record form**, because the form's districts, programmes and extra fields depend on it. Country users go straight to their own country's form.
+- **Status changes are buttons for the allowed moves only**, rather than a dropdown.
+- **The beneficiary reference is optional** and generated when left blank.
+- **The users page is read-only.** Accounts are managed in the admin console.
+- **Dashboards follow a card-based admin style**, with:
+  - KPI cards with mini charts and a ↑/↓ % against the previous 30 days
+  - a monthly registrations chart with 3 / 6 / 12-month ranges
+  - a status bar chart and an active-share ring
+  - a latest-registrations table
+- **Charts use ApexCharts.** Their data is embedded in the page with `json_script` and computed by the same dashboard service as the API.
+- **Brand palette:** teal `#0b7a6b`, forest `#123d2f`, lime `#8cc63f`, orange `#f0932b`, earth `#2e2419`, mint `#eef6ec`.
 
 ## 1. Screen inventory
 

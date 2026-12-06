@@ -5,6 +5,11 @@ from . import views
 
 urlpatterns = [
     path("", views.dashboard, name="dashboard"),
+    path("countries/<int:pk>/", views.country_dashboard, name="country_dashboard"),
+    path("records/", views.record_list, name="record_list"),
+    path("records/new/", views.record_create, name="record_create"),
+    path("records/<uuid:public_id>/", views.record_detail, name="record_detail"),
+    path("users/", views.user_list, name="user_list"),
     path("health/", views.health, name="health"),
     path("accounts/login/", views.ThrottledLoginView.as_view(), name="login"),
     path("accounts/logout/", auth_views.LogoutView.as_view(), name="logout"),

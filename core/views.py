@@ -1,9 +1,54 @@
+"""Server-rendered web UI.
+
+Every page uses the same building blocks as the REST API, so the two can
+never disagree:
+
+* querysets start from ``Model.objects.for_user(request.user)`` (country
+  scoping; other countries' objects are 404),
+* figures come from ``dashboards.services``,
+* records are created and moved through ``records.services``,
+* the records list reuses the API's ``RecordFilter``.
+"""
+
+from __future__ import annotations
+
+import datetime
+
+from django.contrib import messages
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
+from django.db.models import Count, Q
 from django.http import JsonResponse
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 
+from accounts.models import Role, User
 from api.throttling import login_wait_seconds
+from api.v1.filters import RecordFilter
+from countries.models import Country, District, Program
+from countries.tenancy import sees_all_countries, visible_country_id
+from dashboards.services import (
+    consolidated_stats,
+    country_stats,
+    latest_records,
+    ordered_statuses,
+)
+from records.models import OperationalRecord
+from records.services import (
+    InvalidTransition,
+    allowed_transitions_for,
+    change_status,
+    create_record,
+)
+
+from .forms import RecordForm
+
+PAGE_SIZE = 25
+
+
+# --- Authentication ---------------------------------------------------------------
 
 
 def too_many_attempts(request, retry_after: int):
@@ -23,19 +68,373 @@ class ThrottledLoginView(auth_views.LoginView):
             return too_many_attempts(request, wait)
         return super().post(request, *args, **kwargs)
 
-
-@login_required
-def dashboard(request):
-    # Placeholder values only. Replace these with data from your own models.
-    context = {
-        "countries": [
-            {"name": "Westeros", "beneficiaries": 120},
-            {"name": "Essos", "beneficiaries": 85},
-            {"name": "Ulthos", "beneficiaries": 95},
-        ]
-    }
-    return render(request, "core/dashboard.html", context)
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        if not self.request.POST.get("remember"):
+            # Without "Remember me" the session ends when the browser closes.
+            self.request.session.set_expiry(0)
+        return response
 
 
 def health(request):
     return JsonResponse({"status": "ok"})
+
+
+# --- Dashboards ---------------------------------------------------------------------
+
+
+@login_required
+def dashboard(request):
+    """LEP Administrators get the consolidated view; country users their country's."""
+    user = request.user
+    if sees_all_countries(user):
+        stats = consolidated_stats(user)
+        statuses = list(stats["by_status"])
+        totals = stats["totals"]
+        # One cell per status column; None = the status is not in that workflow.
+        rows = [
+            {**row, "cells": [(s, row["by_status"].get(s)) for s in statuses]}
+            for row in stats["countries"]
+        ]
+        chart_data = {
+            "months": _month_labels(stats["trend"]["months"]),
+            "trend": [{"name": row["name"], "data": row["trend"]} for row in stats["countries"]],
+            "sparks": {
+                "beneficiaries": _cumulative(stats["trend"]["total"]),
+                "recent": stats["trend"]["total"],
+            },
+            "status": {
+                "labels": [_label(status) for status in statuses],
+                "values": list(stats["by_status"].values()),
+            },
+            "active": {"active": totals["active"], "total": totals["beneficiaries"]},
+        }
+        context = {
+            "stats": stats,
+            "statuses": statuses,
+            "rows": rows,
+            "chart_data": chart_data,
+            "recent_change": _percent_change(
+                totals["registered_last_30_days"], totals["registered_previous_30_days"]
+            ),
+            "active_share": _share(totals["active"], totals["beneficiaries"]),
+            "latest": latest_records(user),
+        }
+        return render(request, "core/dashboard_consolidated.html", context)
+    country_id = visible_country_id(user)
+    if country_id is None:
+        raise PermissionDenied
+    return _country_dashboard(request, country_id)
+
+
+@login_required
+def country_dashboard(request, pk: int):
+    return _country_dashboard(request, pk)
+
+
+def _country_dashboard(request, pk: int):
+    country = get_object_or_404(
+        Country.objects.for_user(request.user).select_related("configuration"), pk=pk
+    )
+    stats = country_stats(request.user, country)
+    chart_data = {
+        "months": _month_labels(stats["trend"]["months"]),
+        "trend": [{"name": country.name, "data": stats["trend"]["counts"]}],
+        "sparks": {
+            "beneficiaries": _cumulative(stats["trend"]["counts"]),
+            "recent": stats["trend"]["counts"],
+        },
+        "status": {
+            "labels": [_label(status) for status in stats["by_status"]],
+            "values": list(stats["by_status"].values()),
+        },
+        "active": {"active": stats["active"], "total": stats["beneficiaries"]},
+    }
+    context = {
+        "country": country,
+        "stats": stats,
+        "chart_data": chart_data,
+        "recent_change": _percent_change(
+            stats["registered_last_30_days"], stats["registered_previous_30_days"]
+        ),
+        "active_share": _share(stats["active"], stats["beneficiaries"]),
+        "latest": latest_records(request.user, country),
+    }
+    return render(request, "core/dashboard_country.html", context)
+
+
+# --- Records -----------------------------------------------------------------------
+
+
+SORT_OPTIONS = [
+    ("", "Newest registration"),
+    ("registration_date", "Oldest registration"),
+    ("beneficiary_reference", "Reference A–Z"),
+    ("-beneficiary_reference", "Reference Z–A"),
+    ("status", "Status"),
+]
+FILTER_LABELS = {
+    "search": "Reference",
+    "country": "Country",
+    "status": "Status",
+    "program": "Program",
+    "district": "District",
+    "registered_from": "From",
+    "registered_to": "To",
+    "ordering": "Sorted by",
+}
+
+
+@login_required
+def record_list(request):
+    user = request.user
+    records = (
+        OperationalRecord.objects.for_user(user)
+        .select_related("country", "district", "program")
+        .order_by("-registration_date", "-id")
+    )
+    record_filter = RecordFilter(request.GET, queryset=records)
+    if record_filter.is_valid():
+        filtered = record_filter.qs
+    else:
+        filtered = records.none()
+        messages.error(request, "Some filters were not valid; showing no results.")
+
+    page = Paginator(filtered, PAGE_SIZE).get_page(request.GET.get("page"))
+    query = request.GET.copy()
+    query.pop("page", None)
+    countries = Country.objects.for_user(user).order_by("name")
+    show_country = sees_all_countries(user)
+
+    # Program and district options follow the chosen country (LEP Admins).
+    programs, districts = Program.objects.for_user(user), District.objects.for_user(user)
+    selected_country = request.GET.get("country", "") if show_country else ""
+    if selected_country:
+        programs = programs.filter(country__code=selected_country)
+        districts = districts.filter(country__code=selected_country)
+
+    context = {
+        "page": page,
+        "filters": request.GET,
+        "filter_errors": record_filter.errors,
+        "querystring": query.urlencode(),
+        "show_country": show_country,
+        "countries": countries,
+        "statuses": ordered_statuses(list(countries)),
+        "programs": _distinct_choices(programs),
+        "districts": _distinct_choices(districts),
+        "sort_options": SORT_OPTIONS,
+        "active_filters": _active_filters(request, countries, programs, districts),
+    }
+    return render(request, "core/record_list.html", context)
+
+
+def _distinct_choices(queryset):
+    return queryset.order_by("name").values("code", "name").distinct()
+
+
+def _active_filters(request, countries, programs, districts) -> list[dict]:
+    """Chips for applied filters, each with a link that removes just that filter."""
+    names = {
+        "country": {c.code: c.name for c in countries},
+        "program": dict(programs.values_list("code", "name")),
+        "district": dict(districts.values_list("code", "name")),
+        "ordering": dict(SORT_OPTIONS),
+    }
+    chips = []
+    for key, label in FILTER_LABELS.items():
+        value = request.GET.get(key, "").strip()
+        if not value:
+            continue
+        display = names.get(key, {}).get(value, value)
+        if key == "status":
+            display = _label(value)
+        remaining = request.GET.copy()
+        remaining.pop(key, None)
+        remaining.pop("page", None)
+        chips.append({"label": label, "value": display, "remove": remaining.urlencode()})
+    return chips
+
+
+@login_required
+def record_create(request):
+    """Country users register in their own country; LEP Admins choose one first."""
+    user = request.user
+    country = _country_for_new_record(request)
+    if country is None:
+        if not sees_all_countries(user):
+            raise PermissionDenied
+        countries = list(
+            Country.objects.for_user(user)
+            .filter(is_active=True)
+            .select_related("configuration")
+            .annotate(
+                district_count=Count("districts", distinct=True),
+                program_count=Count("programs", filter=Q(programs__is_active=True), distinct=True),
+            )
+            .order_by("name")
+        )
+        if len(countries) == 1:
+            # Nothing to choose: go straight to the form.
+            return redirect(f"{reverse('record_create')}?country={countries[0].pk}")
+        last_used = request.session.get(LAST_RECORD_COUNTRY_KEY)
+        return render(
+            request,
+            "core/record_choose_country.html",
+            {"countries": countries, "last_used": last_used},
+        )
+
+    form = RecordForm(country, request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            record = create_record(
+                user=user,
+                country=country if sees_all_countries(user) else None,
+                beneficiary_reference=form.cleaned_data["beneficiary_reference"],
+                district_code=form.cleaned_data["district"],
+                program_code=form.cleaned_data["program"],
+                registration_date=form.cleaned_data["registration_date"],
+                extra_data=form.extra_data(),
+            )
+        except ValidationError as exc:
+            form.add_service_errors(exc.message_dict)
+        else:
+            request.session[LAST_RECORD_COUNTRY_KEY] = country.pk
+            messages.success(request, f"Record {record.beneficiary_reference} created.")
+            return redirect("record_detail", public_id=record.public_id)
+    return render(request, "core/record_form.html", {"form": form, "country": country})
+
+
+@login_required
+def record_detail(request, public_id):
+    user = request.user
+    record = get_object_or_404(
+        OperationalRecord.objects.for_user(user).select_related(
+            "country", "district", "program", "created_by"
+        ),
+        public_id=public_id,
+    )
+    if request.method == "POST":
+        new_status = request.POST.get("status", "")
+        try:
+            change_status(user=user, record=record, new_status=new_status)
+        except InvalidTransition as exc:
+            messages.error(request, exc.messages[0])
+        except (ValidationError, PermissionDenied):
+            messages.error(request, "That status change is not allowed.")
+        else:
+            messages.success(request, f"Status changed to {new_status.replace('_', ' ')}.")
+        return redirect("record_detail", public_id=record.public_id)
+
+    rules = record.country.get_rules()
+    extra = [
+        (spec.label or name.replace("_", " ").capitalize(), record.extra_data.get(name))
+        for name, spec in rules.extra_fields.items()
+    ]
+    allowed = allowed_transitions_for(user, record)
+    final = {status for status in rules.statuses if not rules.allowed_transitions(status)}
+    # The country's workflow as steps: where the record is, and where it can go next.
+    steps = [
+        {
+            "status": status,
+            "state": "current"
+            if status == record.status
+            else "next"
+            if status in allowed
+            else "other",
+            "final": status in final,
+        }
+        for status in rules.statuses
+    ]
+    context = {
+        "record": record,
+        "extra": extra,
+        "allowed": allowed,
+        "forward": [s for s in allowed if s != "rejected"],
+        "can_reject": "rejected" in allowed,
+        "steps": steps,
+    }
+    return render(request, "core/record_detail.html", context)
+
+
+# --- Users ---------------------------------------------------------------------------
+
+
+@login_required
+def user_list(request):
+    user = request.user
+    if not (user.is_lep_admin or user.is_country_admin):
+        raise PermissionDenied
+    users = User.objects.for_user(user).select_related("country").order_by("username")
+    role = request.GET.get("role", "")
+    if role in Role.values:
+        users = users.filter(role=role)
+    search = request.GET.get("search", "").strip()
+    if search:
+        users = users.filter(username__icontains=search)
+    page = Paginator(users, PAGE_SIZE).get_page(request.GET.get("page"))
+    query = request.GET.copy()
+    query.pop("page", None)
+    context = {
+        "page": page,
+        "roles": Role.choices,
+        "filters": request.GET,
+        "querystring": query.urlencode(),
+        "show_country": sees_all_countries(user),
+        # Accounts are edited in the admin console, which only LEP staff may use.
+        "can_manage": user.is_lep_admin and user.is_staff,
+    }
+    return render(request, "core/user_list.html", context)
+
+
+# --- Helpers -------------------------------------------------------------------------
+
+
+LAST_RECORD_COUNTRY_KEY = "last_record_country"
+
+
+def _country_for_new_record(request) -> Country | None:
+    user = request.user
+    own = visible_country_id(user)
+    if own is not None:
+        return Country.objects.select_related("configuration").get(pk=own)
+    country_id = request.GET.get("country", "")
+    if sees_all_countries(user) and country_id.isdigit():
+        return (
+            Country.objects.for_user(user)
+            .select_related("configuration")
+            .filter(pk=country_id, is_active=True)
+            .first()
+        )
+    return None
+
+
+# --- Dashboard helpers ---------------------------------------------------------------
+
+
+def _label(status: str) -> str:
+    return status.replace("_", " ").capitalize()
+
+
+def _month_labels(months: list[str]) -> list[str]:
+    """'2026-01' -> 'Jan 26'."""
+    return [datetime.date.fromisoformat(f"{m}-01").strftime("%b %y") for m in months]
+
+
+def _cumulative(values: list[int]) -> list[int]:
+    total, running = 0, []
+    for value in values:
+        total += value
+        running.append(total)
+    return running
+
+
+def _percent_change(current: int, previous: int) -> int | None:
+    """Whole-number % change; None when there is no previous period to compare."""
+    if not previous:
+        return None
+    return round((current - previous) / previous * 100)
+
+
+def _share(part: int, whole: int) -> int:
+    return round(part / whole * 100) if whole else 0

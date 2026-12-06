@@ -1,28 +1,49 @@
 {% extends "core/base.html" %}
-{% block title %}Sign in | VE Operations{% endblock %}
+{% block title %}Sign in{% endblock %}
 {% block content %}
-<div class="row justify-content-center">
-  <div class="col-md-5 col-lg-4">
-    <div class="card">
-      <div class="card-body p-4">
-        <h1 class="h4 mb-3">Sign in</h1>
-        {% if form.errors %}
-          <div class="alert alert-danger">Username or password was not accepted.</div>
-        {% endif %}
-        <form method="post">
-          {% csrf_token %}
-          <div class="mb-3">
-            <label class="form-label" for="id_username">Username</label>
-            <input class="form-control" type="text" name="username" id="id_username" required autofocus>
-          </div>
-          <div class="mb-3">
-            <label class="form-label" for="id_password">Password</label>
-            <input class="form-control" type="password" name="password" id="id_password" required>
-          </div>
-          <button class="btn btn-primary w-100" type="submit">Sign in</button>
-        </form>
-      </div>
+<section class="d-flex flex-column align-items-center justify-content-center min-vh-100 px-4 py-5">
+  <a href="{% url 'login' %}" class="d-flex align-items-center gap-2 mb-4 text-decoration-none text-body fs-4 fw-semibold">
+    <span class="app-logo" aria-hidden="true"><i class="bi bi-globe2"></i></span>
+    LEP Platform
+  </a>
+
+  <div class="card w-100 border-0 shadow-sm rounded-3" style="max-width: 28rem;">
+    <div class="card-body p-4 p-sm-5">
+      <h1 class="h4 fw-bold mb-4">Sign in to your account</h1>
+
+      {% if form.errors %}
+        <div class="alert alert-danger py-2 small" role="alert">Username or password was not accepted.</div>
+      {% endif %}
+
+      <form method="post" action="{% url 'login' %}" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+
+        <div class="mb-3">
+          <label for="id_username" class="form-label small fw-medium">Username</label>
+          <input type="text" name="username" id="id_username" class="form-control bg-light rounded-3 py-2"
+                 placeholder="e.g. essos_officer" autocomplete="username" required autofocus
+                 value="{{ form.username.value|default:'' }}">
+        </div>
+
+        <div class="mb-3">
+          <label for="id_password" class="form-label small fw-medium">Password</label>
+          <input type="password" name="password" id="id_password" class="form-control bg-light rounded-3 py-2"
+                 placeholder="••••••••" autocomplete="current-password" required>
+        </div>
+
+        <div class="form-check mb-4">
+          <input class="form-check-input" type="checkbox" name="remember" id="id_remember" value="1">
+          <label class="form-check-label small text-body-secondary text-nowrap" for="id_remember">Remember me</label>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-100 py-2 rounded-3 fw-medium">Sign in</button>
+
+        <p class="small text-body-secondary mt-4 mb-0">
+          Need an account or a new password? Accounts are managed by LEP administrators.
+        </p>
+      </form>
     </div>
   </div>
-</div>
+</section>
 {% endblock %}

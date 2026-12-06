@@ -1,0 +1,36 @@
+{% extends "core/base.html" %}
+{% block title %}New record{% endblock %}
+{% block content %}
+<a class="small" href="{% url 'record_list' %}">← Records</a>
+<h1 class="h3 mt-1 mb-1">New record</h1>
+<p class="text-muted mb-4">First, choose a country. Each country has its own districts, programs and record fields.</p>
+
+{% if countries %}
+<ul class="row g-3 list-unstyled" aria-label="Countries">
+  {% for country in countries %}
+  <li class="col-sm-6 col-xl-4">
+    <a class="app-choice" href="?country={{ country.pk }}">
+      <span class="app-choice-code" aria-hidden="true">{{ country.code }}</span>
+      <span class="app-choice-body">
+        <span class="app-choice-title">
+          {{ country.name }}
+          {% if country.pk == last_used %}<span class="badge app-choice-badge">Last used</span>{% endif %}
+        </span>
+        <span class="app-choice-meta">
+          {{ country.district_count }} district{{ country.district_count|pluralize }}
+          · {{ country.program_count }} program{{ country.program_count|pluralize }}
+          {% with extra=country.configuration.extra_fields|length %}{% if extra %}· {{ extra }} custom field{{ extra|pluralize }}{% endif %}{% endwith %}
+        </span>
+      </span>
+      <i class="bi bi-arrow-right app-choice-arrow" aria-hidden="true"></i>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="app-card p-5 text-center text-muted">
+  <i class="bi bi-globe2 fs-3 d-block mb-2" aria-hidden="true"></i>
+  No active countries yet. Add one in the admin console to start registering records.
+</div>
+{% endif %}
+{% endblock %}
