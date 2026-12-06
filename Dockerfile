@@ -18,8 +18,13 @@ RUN if [ "$INSTALL_DEV" = "true" ]; then \
 
 COPY . .
 
-# Static files are collected at build time; collectstatic needs no database.
-RUN DJANGO_SETTINGS_MODULE=ve_platform.settings.dev python manage.py collectstatic --noinput
+# Static files are collected at build time with the prod storage, which writes the hashed-name manifest that prod
+# needs to serve them. collectstatic never touches the database; the placeholders only satisfy prod's start-up checks.
+RUN DJANGO_SETTINGS_MODULE=ve_platform.settings.prod \
+    DJANGO_SECRET_KEY=collectstatic-build-only \
+    DATABASE_URL=postgres://build@localhost/build \
+    DJANGO_ALLOWED_HOSTS=localhost \
+    python manage.py collectstatic --noinput
 
 RUN useradd --create-home --uid 1000 app && chown -R app:app /app
 USER app
