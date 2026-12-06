@@ -14,7 +14,8 @@ class OperationalRecordFactory(factory.django.DjangoModelFactory):
         model = OperationalRecord
 
     country = factory.SubFactory(CountryFactory)
-    beneficiary_reference = factory.Sequence(lambda n: f"REF-{n:06d}")
+    # Matches the default reference format of the record's country, e.g. ESS-000042.
+    beneficiary_reference = factory.LazyAttributeSequence(lambda o, n: f"{o.country.code}-{n:06d}")
     district = factory.SubFactory(DistrictFactory, country=factory.SelfAttribute("..country"))
     program = factory.SubFactory(ProgramFactory, country=factory.SelfAttribute("..country"))
     status = "registered"

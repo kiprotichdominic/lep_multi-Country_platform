@@ -376,7 +376,7 @@ Creates a record. Rate limit scope: `record_create`.
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `beneficiary_reference` | string | ✅ | Must match the country's `reference_pattern`, and be unique within the country |
+| `beneficiary_reference` | string | optional | **Omit it, or send it blank, to get the next free number** in the country's format (e.g. `ESS-000043`). If given, it must match the country's `reference_pattern` and be unique within the country. |
 | `district` | string | ✅ | A district code in **the record's country** |
 | `program` | string | ✅ | An active programme code in the record's country |
 | `registration_date` | date | ✅ | Cannot be in the future |

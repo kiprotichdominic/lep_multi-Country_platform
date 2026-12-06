@@ -56,7 +56,7 @@ class TestCreate:
         config.save()  # version 2
         data = {
             "country": template.country.pk,
-            "beneficiary_reference": "NEW-000001",
+            "beneficiary_reference": f"{template.country.code}-0000001",
             "district": template.district.pk,
             "program": template.program.pk,
             "registration_date": "2026-12-01",
@@ -67,7 +67,9 @@ class TestCreate:
         response = admin_client.post(reverse("admin:records_operationalrecord_add"), data)
 
         assert response.status_code == 302
-        record = template.country.records.get(beneficiary_reference="NEW-000001")
+        record = template.country.records.get(
+            beneficiary_reference=f"{template.country.code}-0000001"
+        )
         assert record.status == "registered"
         assert record.created_by.is_lep_admin
         assert record.rules_version == 2
@@ -101,7 +103,7 @@ class TestStatusDropdown:
 
         content = admin_client.get(change_url(record)).content.decode()
 
-        assert "This is a final status" in content
+        assert "No further status changes are available" in content
 
     def test_allowed_transition_is_saved(self, admin_client):
         record = OperationalRecordFactory(status="verified")
@@ -131,3 +133,97 @@ def test_country_cannot_be_changed_after_creation(admin_client):
 
     record.refresh_from_db()
     assert record.country != other
+
+
+class TestServiceRulesInAdmin:
+    """The admin validates through the record service, so country rules apply here too."""
+
+    def add(self, admin_client, template, **overrides):
+        data = {
+            "country": template.country.pk,
+            "district": template.district.pk,
+            "program": template.program.pk,
+            "registration_date": "2026-01-01",
+            "extra_data": "{}",
+        }
+        data.update(overrides)
+        return admin_client.post(reverse("admin:records_operationalrecord_add"), data)
+
+    def test_wrong_reference_format_is_shown_when_editing(self, admin_client):
+        record = OperationalRecordFactory()
+
+        response = admin_client.post(
+            change_url(record), change_data(record, beneficiary_reference="WRONG-1")
+        )
+
+        assert response.status_code == 200
+        assert "reference format, e.g." in response.content.decode()
+
+    def test_missing_required_extra_field_is_shown(self, admin_client):
+        template = OperationalRecordFactory()
+        CountryConfigurationFactory(
+            country=template.country,
+            extra_fields=["household_size"],
+            required_fields=["household_size"],
+        )
+
+        response = self.add(admin_client, template)
+
+        assert response.status_code == 200
+        assert "household_size: this field is required." in response.content.decode()
+
+    def test_district_from_another_country_is_rejected(self, admin_client):
+        template = OperationalRecordFactory()
+        foreign = OperationalRecordFactory()
+
+        response = self.add(admin_client, template, district=foreign.district.pk)
+
+        assert response.status_code == 200
+        assert "District does not belong to the record" in response.content.decode()
+        assert template.country.records.count() == 1  # nothing new saved
+
+    def test_editing_details_is_validated_too(self, admin_client):
+        record = OperationalRecordFactory()
+
+        response = admin_client.post(
+            change_url(record), change_data(record, registration_date="2999-01-01")
+        )
+
+        assert response.status_code == 200
+        assert "cannot be in the future" in response.content.decode()
+
+
+class TestGeneratedReferenceInAdmin:
+    def test_add_form_has_no_reference_field(self, admin_client):
+        content = admin_client.get(reverse("admin:records_operationalrecord_add")).content
+
+        assert b'name="beneficiary_reference"' not in content
+
+    def test_reference_is_generated_and_posted_value_ignored(self, admin_client):
+        template = OperationalRecordFactory(
+            country=CountryFactory(code="ESS"), beneficiary_reference="ESS-000041"
+        )
+        data = {
+            "country": template.country.pk,
+            "beneficiary_reference": "ESS-999999",  # forged: no such field on add
+            "district": template.district.pk,
+            "program": template.program.pk,
+            "registration_date": "2026-01-01",
+            "extra_data": "{}",
+        }
+
+        response = admin_client.post(reverse("admin:records_operationalrecord_add"), data)
+
+        assert response.status_code == 302
+        assert template.country.records.filter(beneficiary_reference="ESS-000042").exists()
+
+    def test_reference_stays_required_when_editing(self, admin_client):
+        record = OperationalRecordFactory()
+
+        response = admin_client.post(
+            change_url(record), change_data(record, beneficiary_reference="")
+        )
+
+        assert response.status_code == 200
+        record.refresh_from_db()
+        assert record.beneficiary_reference

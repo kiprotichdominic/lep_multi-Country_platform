@@ -81,6 +81,18 @@ class Country(TimeStampedModel):
             settings = build_effective_settings(self.code)
         return CountryRules.from_settings(settings)
 
+    def reference_format(self) -> tuple[str, int]:
+        """(prefix, digits) of this country's beneficiary references."""
+        try:
+            config = self.configuration
+        except ObjectDoesNotExist:
+            return self.code, DEFAULT_REFERENCE_DIGITS
+        return config.reference_prefix or self.code, config.reference_digits
+
+    def reference_example(self) -> str:
+        """A valid-looking beneficiary reference, for help texts and error messages."""
+        return reference_example(*self.reference_format())
+
 
 class CountryConfiguration(TimeStampedModel):
     """A country's operational rules, assembled from predefined options only.
