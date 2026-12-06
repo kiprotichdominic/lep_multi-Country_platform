@@ -6,13 +6,15 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.models import User
 from countries.models import Country
 from countries.tenancy import sees_all_countries
 from records.models import OperationalRecord
 from records.services import change_status, create_record
 
-from .filters import CountryFilter, RecordFilter
+from .filters import CountryFilter, RecordFilter, UserFilter
 from .mixins import CountryScopedMixin
+from .permissions import IsLEPAdminOrCountryAdmin
 from .serializers import (
     CountryDetailSerializer,
     CountryListSerializer,
@@ -21,6 +23,7 @@ from .serializers import (
     RecordDetailSerializer,
     RecordSerializer,
     RecordStatusSerializer,
+    UserSerializer,
 )
 
 UUID_PATTERN = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -148,3 +151,23 @@ class RecordViewSet(
         if country is None:
             raise ValidationError({"country": [f"Unknown country '{code}'."]})
         return country
+
+
+@extend_schema_view(
+    list=extend_schema(
+        summary="List user accounts the caller administers",
+        description=(
+            "LEP Administrators see every account; Country Administrators see the "
+            "accounts of their own country; Country Officers are refused (403)."
+        ),
+        tags=["users"],
+    ),
+)
+class UserViewSet(CountryScopedMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
+    scoped_model = User
+    permission_classes = [IsLEPAdminOrCountryAdmin]
+    serializer_class = UserSerializer
+    filterset_class = UserFilter
+
+    def refine_queryset(self, queryset):
+        return queryset.select_related("country").order_by("username")

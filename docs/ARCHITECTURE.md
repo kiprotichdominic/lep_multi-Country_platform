@@ -353,7 +353,7 @@ Dashboards use one `GROUP BY` aggregate query per breakdown, never a count per r
 | Concern | Design |
 |---|---|
 | Authentication | Browser: Django sessions, CSRF protection, `HttpOnly` cookies. API: JWT with a 15-minute access token and a 1-day refresh token that rotates and is blacklisted after use. |
-| Authorization | Role permission classes (`IsLEPAdmin`, `IsCountryAdminOrAbove`, …) plus country scoping at the queryset level (§5.2). The Django admin only admits active LEP Admins, whatever the staff flags say. |
+| Authorization | Two layers:<br>1. **Role permission classes** (`api/v1/permissions.py`: `IsLEPAdmin`, `IsLEPAdminOrCountryAdmin`) decide whether a role may call an endpoint at all. If not, `403`.<br>2. **Country scoping** at the queryset level (§5.2) decides which rows are visible. Other countries' rows return `404`.<br><br>The Django admin only admits active LEP Admins, whatever the staff flags say. |
 | Rate limiting | DRF throttles stored in Redis: `anon` 20/min, `user` 120/min, scoped `auth` 5/min and `record_create` 30/min. Over the limit returns 429 with `Retry-After`. |
 | Brute force | The token endpoint and HTML login are limited by the `auth` scope |
 | Input validation | Serializer and form type checks, then service rules from configuration, then database constraints |

@@ -220,3 +220,32 @@ class RecordStatusSerializer(StrictFieldsMixin, serializers.Serializer):
     """Input for PATCH /records/{id}/: only the status can change."""
 
     status = serializers.CharField(max_length=30)
+
+
+# --- Users --------------------------------------------------------------------------
+
+
+class UserSerializer(serializers.ModelSerializer):
+    """A colleague's account as administrators see it.
+
+    Explicit fields only: password hash, superuser/staff flags, permissions and
+    login history are never part of the API.
+    """
+
+    country = CountrySummarySerializer(read_only=True)
+    role_display = serializers.CharField(source="get_role_display", read_only=True)
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "username",
+            "first_name",
+            "last_name",
+            "email",
+            "role",
+            "role_display",
+            "country",
+            "is_active",
+        ]
+        read_only_fields = fields

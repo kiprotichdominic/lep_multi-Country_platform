@@ -3,6 +3,7 @@
 import django_filters
 from django.db.models import Q
 
+from accounts.models import Role, User
 from countries.models import Country
 from records.models import OperationalRecord
 
@@ -50,3 +51,24 @@ class RecordFilter(django_filters.FilterSet):
     class Meta:
         model = OperationalRecord
         fields = []
+
+
+class UserFilter(django_filters.FilterSet):
+    """Narrows the caller's already-scoped users."""
+
+    role = django_filters.ChoiceFilter(choices=Role.choices)
+    country = django_filters.CharFilter(field_name="country__code")
+    is_active = strict_boolean_filter()
+    search = django_filters.CharFilter(method="filter_search", label="Username or name contains")
+    ordering = django_filters.OrderingFilter(fields=["username", "last_name", "date_joined"])
+
+    class Meta:
+        model = User
+        fields = []
+
+    def filter_search(self, queryset, name, value):
+        return queryset.filter(
+            Q(username__icontains=value)
+            | Q(first_name__icontains=value)
+            | Q(last_name__icontains=value)
+        )

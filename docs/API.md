@@ -517,15 +517,29 @@ curl -X PATCH http://localhost:8000/api/v1/records/c2f9d8a1-6b47-4e0b-8d0f-5a9e3
 
 ### 6.8 `GET /api/v1/users/`
 
-Lists users. LEP Admins see everyone, Country Admins see users in their own country, and Country Officers get `403`.
+Lists user accounts, for administrators.
+
+| Caller | Result |
+|---|---|
+| LEP Admin | Every account, in every country, including other LEP Admins |
+| Country Admin | Accounts in **their own country** only. Never LEP Admins or other countries. |
+| Country Officer | **`403 permission_denied`**: *"Only LEP Administrators and Country Administrators can access this."* |
+| Not logged in | `401` |
+
+Two checks apply, in order:
+1. **Role** (`IsLEPAdminOrCountryAdmin`): may this kind of user call the endpoint at all? If not, `403`.
+2. **Country scoping**: which rows they see.
+
+Roles are read from the database on each request, so demoting a Country Admin to Officer blocks them on their very next call.
 
 | Query param | Type | Description |
 |---|---|---|
-| `role` | string | `LEP_ADMIN`, `COUNTRY_ADMIN`, `COUNTRY_OFFICER` |
-| `country` | string | Country code (LEP Admin only) |
-| `is_active` | bool | |
-| `search` | string | Username or name |
-| `page`, `page_size` | int | Pagination |
+| `role` | `LEP_ADMIN` / `COUNTRY_ADMIN` / `COUNTRY_OFFICER` | Anything else returns `400` |
+| `country` | string | Country code. Can only narrow. For a Country Admin, another country's code returns an empty list. |
+| `is_active` | `true` / `false` | Strict. Anything else returns `400`. |
+| `search` | string | Username, first name or last name **contains** the term (case-insensitive) |
+| `ordering` | `username`, `last_name`, `date_joined` (prefix `-` for descending) | Default `username`. Anything else returns `400`. |
+| `page`, `page_size` | int | Pagination (default 25, max 100) |
 
 ```bash
 curl "http://localhost:8000/api/v1/users/?role=COUNTRY_OFFICER" -H "Authorization: Bearer $TOKEN"
@@ -545,6 +559,7 @@ curl "http://localhost:8000/api/v1/users/?role=COUNTRY_OFFICER" -H "Authorizatio
       "last_name": "",
       "email": "essos_officer@example.org",
       "role": "COUNTRY_OFFICER",
+      "role_display": "Country Officer",
       "country": {"id": 2, "code": "ESS", "name": "Essos"},
       "is_active": true
     }
@@ -552,7 +567,9 @@ curl "http://localhost:8000/api/v1/users/?role=COUNTRY_OFFICER" -H "Authorizatio
 }
 ```
 
-Fields that are never returned: `password`, `is_superuser`, `user_permissions`, `last_login`.
+- **Fields never returned:** `password`, `is_superuser`, `is_staff`, `user_permissions`, `groups`, `last_login`, `date_joined`.
+- **Read-only:** `POST`, `PUT`, `PATCH` and `DELETE` return `405`. Accounts are managed by LEP Admins in the admin console.
+- **The list always takes 2 database queries.**
 
 ### 6.9 `GET /health/`
 
